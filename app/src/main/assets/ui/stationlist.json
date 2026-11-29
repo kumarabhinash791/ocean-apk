@@ -1,0 +1,20 @@
+[
+  { "name": "MADHA", "code": "MA" },
+  { "name": "MAVAL", "code": "MAA" },
+  { "name": "MANDI BAMORA", "code": "MABA" },
+  { "name": "AYODHYA DHAM JN", "code": "AY" },
+  { "name": "MUZAFFARPUR JN", "code": "MFP" },
+  { "name": "MOTIPUR", "code": "MTR" },
+  { "name": "PATNA JN", "code": "PNBE" },
+  { "name": "PATLIPUTRA", "code": "PPTA" },
+  { "name": "BARAUNI JN", "code": "BJU" },
+  { "name": "NEW DELHI", "code": "NDLS" },
+  { "name": "ANAND VIHAR", "code": "ANVR" },
+  { "name": "VARANASI JN", "code": "BSB" },
+  { "name": "LOKMANYATILAK T", "code": "LTT" },
+  { "name": "MUMBAI CENTRAL", "code": "BCT" },
+  { "name": "HOWRAH JN", "code": "HWH" },
+  { "name": "SEALDAH", "code": "SDAH" },
+  { "name": "KSR BENGALURU", "code": "SBC" },
+  { "name": "MGR CHENNAI CTL", "code": "MAS" }
+]

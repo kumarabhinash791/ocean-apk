@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>OCEAN Direct Host</title>
+</head>
+<body>
+  <script src="../inject/booking_direct.js"></script>
+  <script src="../inject/qr_flow_filelog.js"></script>
+  <script src="../inject/phonepe_qr.js"></script>
+  <script src="../inject/paytm_qr.js"></script>
+  <script src="../inject/ipay_qr.js"></script>
+  <script src="../inject/razorpay_upi.js"></script>
+  <script>
+    (function () {
+      function uiLog(msg) {
+        const line = String(msg || '');
+        try {
+          if (window.OceanBridge && typeof window.OceanBridge.pushStatus === 'function') {
+            window.OceanBridge.pushStatus(line);
+          }
+        } catch (_) {}
+      }
+
+      window.oceanDirectHost = {
+        status: uiLog,
+        showQr: (qr) => {
+          try {
+            if (window.OceanBridge && typeof window.OceanBridge.showQr === 'function') {
+              window.OceanBridge.showQr(String(qr || ''));
+            }
+          } catch (_) {}
+        },
+        hideQr: () => {
+          try {
+            if (window.OceanBridge && typeof window.OceanBridge.hideQr === 'function') {
+              window.OceanBridge.hideQr();
+            }
+          } catch (_) {}
+        },
+      };
+
+      function resolveGate(method) {
+        const key = String(method || '').toUpperCase();
+        if (key.includes('RAZORPAY')) {
+          return { mode: 'razorpay', label: 'Razorpay UPI', Engine: typeof RazorpayUPIHandlerJS !== 'undefined' ? RazorpayUPIHandlerJS : null };
+        }
+        if (key.includes('PAYTM')) {
+          return { mode: 'paytm', label: 'Paytm QR', Engine: typeof PaytmQRHandlerJS !== 'undefined' ? PaytmQRHandlerJS : null };
+        }
+        if (key.includes('IRCUPIQR')) {
+          return { mode: 'ipay', label: 'iPay QR', Engine: typeof IpayQRHandlerJS !== 'undefined' ? IpayQRHandlerJS : null };
+        }
+        return { mode: 'phonepe', label: 'PhonePe QR', Engine: typeof PhonePeQRHandlerJS !== 'undefined' ? PhonePeQRHandlerJS : null };
+      }
+
+      async function runQr(payload, gate) {
+        const TOK = payload?.tokens || {};
+        const wsUser = payload?.wsUser || '';
+        const clientTxnId = payload?.clientTxnId || '';
+        const vpa = payload?.vpa || payload?.details?.vpa || '';
+        if (!TOK.access_token) throw new Error('access_token missing');
+        if (!wsUser) throw new Error('wsUser missing');
+        if (!clientTxnId) throw new Error('clientTxnId missing');
+        if (!gate.Engine) throw new Error(gate.label + ' engine missing');
+
+        const opts = gate.mode === 'razorpay' ? { vpa } : undefined;
+        const engine = new gate.Engine(wsUser, clientTxnId, TOK, uiLog, opts);
+        return await engine.start_process();
+      }
+
+      window.__oceanRunPhonePeOnly = (p) => runQr(p, resolveGate('PHONEPEUPIQR'));
+      window.__oceanRunPaytmOnly = (p) => runQr(p, resolveGate('PAYTMUPIQR'));
+      window.__oceanRunIpayOnly = (p) => runQr(p, resolveGate('IRCUPIQR'));
+      window.__oceanRunRazorpayOnly = (p) => runQr(p, resolveGate('RAZORPAYUPI'));
+    })();
+  </script>
+</body>
+</html>
