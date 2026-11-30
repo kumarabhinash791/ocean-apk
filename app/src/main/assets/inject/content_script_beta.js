@@ -31,7 +31,7 @@ if (window === window.top && location.href.includes('/eticket')) {
 
     async function bootBeta() {
       const data = await readAllStorage();
-      const cred = data.pdftool_credentials || {};
+      const cred = data.irctc_credentials || {};
       const userEl = document.querySelector("#username, input[formcontrolname='userid']");
       const passEl = document.querySelector("#password, input[formcontrolname='password']");
       if (cred.user_name && userEl) {
