@@ -604,10 +604,10 @@ async function saveJourney() {
 }
 
 async function saveCredential() {
-  const username = val('pdftool-login').trim();
-  const password = val('pdftool-password');
+  const username = val('irctc-login').trim();
+  const password = val('irctc-password');
   if (!username) {
-    toast('Enter pdftool ID');
+    toast('Enter irctc ID');
     return;
   }
   if (!password) {
@@ -617,8 +617,8 @@ async function saveCredential() {
   const saved = await window.ocean.saveCredential({ name: username, username, password });
   state.selectedCredentialId = saved.id;
   await window.ocean.setUiState({ selectedCredentialId: saved.id });
-  setVal('pdftool-login', '');
-  setVal('pdftool-password', '');
+  setVal('irctc-login', '');
+  setVal('irctc-password', '');
   toast(`Added: ${username}`);
   await refreshLists();
 }
