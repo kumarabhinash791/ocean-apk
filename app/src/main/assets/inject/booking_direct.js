@@ -466,7 +466,7 @@ class irctcDirectBookingJS {
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/altAvlEnq/TC',
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/train-search' },
-      { maxRetries: 25, delayMs: 400, statusLabel: 'Checking train list' }
+      { maxRetries: 100, delayMs: 350, longDelay: true, statusLabel: 'Checking train list' }
     );
     if (!res || res.status >= 400) throw new Error('Train list failed');
     this.log('altAvlEnq OK');
