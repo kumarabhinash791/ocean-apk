@@ -24,7 +24,7 @@ if (window === window.top && location.href.includes('/nget')) {
         if (rt && rt.runtime && typeof rt.runtime.sendMessage === 'function') {
           rt.runtime.sendMessage(
             {
-              id: 'pdftool',
+              id: 'irctc',
               msg: { type: 'panel_status', data: { text } },
               sender: 'content_script',
             },
@@ -257,7 +257,7 @@ if (window === window.top && location.href.includes('/nget')) {
         const txt = normText(dlg).toLowerCase();
         if (
           txt.includes('preferred language') ||
-          txt.includes('welcome to pdftool') ||
+          txt.includes('welcome to irctc') ||
           (txt.includes('english') && txt.includes('hindi'))
         ) {
           const btn = Array.from(
@@ -285,7 +285,7 @@ if (window === window.top && location.href.includes('/nget')) {
       )) {
         if (dlg.querySelector("app-login, input[formcontrolname='userid']")) continue;
         const txt = normText(dlg).toLowerCase();
-        if (txt.includes('preferred language') || txt.includes('welcome to pdftool')) continue;
+        if (txt.includes('preferred language') || txt.includes('welcome to irctc')) continue;
         if (txt.includes('user id') || txt.includes('password') || txt.includes('sign in')) {
           continue;
         }
@@ -436,7 +436,7 @@ if (window === window.top && location.href.includes('/nget')) {
         return;
       }
 
-      const cred = (data && data.pdftool_credentials) || {};
+      const cred = (data && data.irctc_credentials) || {};
       const manualLogin = isManualLoginEnabled();
 
       for (let i = 0; i < 6; i += 1) {
