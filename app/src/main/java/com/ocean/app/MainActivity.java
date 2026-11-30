@@ -157,7 +157,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
 
         if (action != null) {
             String js = "if (typeof window.__oceanDispatchMessage === 'function') {" +
-                    "window.__oceanDispatchMessage({ id:'pdftool', sender:'android', beta:false, msg:{ type:'" + action + "', data:null } });" +
+                    "window.__oceanDispatchMessage({ id:'irctc', sender:'android', beta:false, msg:{ type:'" + action + "', data:null } });" +
                     "}";
             view.postDelayed(() -> view.evaluateJavascript(js, null), 700);
         }
@@ -170,7 +170,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 JSONObject cfg = new JSONObject(runJson);
                 currentMode = cfg.optString("mode", "direct");
                 currentStorageJson = cfg.optString("storageJson", "{}");
-                String startUrl = cfg.optString("startUrl", "https://www.pdftool.co.in/nget/train-search");
+                String startUrl = cfg.optString("startUrl", "https://www.irctc.co.in/nget/train-search");
                 injectedOnce = false;
 
                 onStatus("Launching · " + currentMode.toUpperCase());
