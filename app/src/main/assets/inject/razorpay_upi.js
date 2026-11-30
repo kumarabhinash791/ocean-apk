@@ -40,13 +40,13 @@ class RazorpayUPIHandlerJS {
     payload.append(txnKey, `${Date.now()}${this.TOK.csrf || ''}`);
 
     this.gatewayEntryTime = Date.now();
-    const resp = await fetch('https://www.wps.pdftool.co.in/eticketing/PaymentRedirect', {
+    const resp = await fetch('https://www.wps.irctc.co.in/eticketing/PaymentRedirect', {
       method: 'POST',
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'content-type': 'application/x-www-form-urlencoded',
-        origin: 'https://www.pdftool.co.in',
-        referer: 'https://www.pdftool.co.in/',
+        origin: 'https://www.irctc.co.in',
+        referer: 'https://www.irctc.co.in/',
         'user-agent': navigator.userAgent,
       },
       body: payload.toString(),
@@ -62,12 +62,12 @@ class RazorpayUPIHandlerJS {
 
     const hsBody = new URLSearchParams();
     hsBody.append('encdata', encdata);
-    const hsResp = await fetch('https://checkout.razorpay.com/integration/pdftool', {
+    const hsResp = await fetch('https://checkout.razorpay.com/integration/irctc', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        Origin: 'https://www.pdftool.co.in',
-        Referer: 'https://www.wps.pdftool.co.in/',
+        Origin: 'https://www.irctc.co.in',
+        Referer: 'https://www.wps.irctc.co.in/',
         'User-Agent': navigator.userAgent,
       },
       body: hsBody.toString(),
