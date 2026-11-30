@@ -30,7 +30,7 @@
     const fareLimitOk = Number.isFinite(maxFareNum) && maxFareNum > 0;
 
     return {
-      pdftool_credentials: {
+      irctc_credentials: {
         user_name: c.username || '',
         password: c.password || '',
       },
@@ -164,7 +164,7 @@
       if (!cred) return { ok: false, error: 'Active ID missing' };
       if (!pay) return { ok: false, error: 'Payment missing' };
       const storageJson = JSON.stringify(buildStorage({ journey, credential: cred, payment: pay }));
-      window.OceanBridge?.startRun?.(JSON.stringify({ mode: 'direct', startUrl: 'https://www.pdftool.co.in/nget/train-search', storageJson }));
+      window.OceanBridge?.startRun?.(JSON.stringify({ mode: 'direct', startUrl: 'https://www.irctc.co.in/nget/train-search', storageJson }));
       return { ok: true };
     },
     startRun: async (opts) => {
@@ -173,7 +173,7 @@
       const pay = readCol('payments').find((p) => p.id === opts.paymentId);
       if (!journey || !cred || !pay) return { ok: false, error: 'Select Journey, ID and Payment' };
       const mode = opts.mode || 'direct';
-      const startUrl = mode === 'eticket' ? 'https://www.pdftool.co.in/eticket/train-search' : 'https://www.pdftool.co.in/nget/train-search';
+      const startUrl = mode === 'eticket' ? 'https://www.irctc.co.in/eticket/train-search' : 'https://www.irctc.co.in/nget/train-search';
       const storageJson = JSON.stringify(buildStorage({ journey, credential: cred, payment: pay }));
       window.OceanBridge?.startRun?.(JSON.stringify({ mode, startUrl, storageJson }));
       return { ok: true, run: { engine: 'android-webview', mode, status: 'opening' } };
@@ -185,11 +185,11 @@
     listHistory: async () => ({ items: readCol('history') }),
     clearHistory: async () => { writeCol('history', []); historyListeners.forEach((fn) => fn({ items: [] })); return { ok: true }; },
     onHistoryUpdated: (cb) => { historyListeners.push(cb); return () => {}; },
-    openpdftool: async (opts) => window.ocean.startRun(opts || {}),
-    focuspdftool: async () => ({ ok: true }),
-    closepdftool: async () => ({ ok: true }),
-    getpdftoolStatus: async () => ({ open: false, url: '', runs: [] }),
-    onpdftoolStatus: () => () => {},
+    openirctc: async (opts) => window.ocean.startRun(opts || {}),
+    focusirctc: async () => ({ ok: true }),
+    closeirctc: async () => ({ ok: true }),
+    getirctcStatus: async () => ({ open: false, url: '', runs: [] }),
+    onirctcStatus: () => () => {},
     openTrainSearch: async () => ({ ok: false, error: 'Use Form directly on Android' }),
     checkSensorTokens: async () => ({ httpOk: false, ok: false, count: 0 }),
     clearSensorTokens: async () => ({ ok: false }),
