@@ -37,7 +37,7 @@ if (location.href.includes('/nget')) {
     }
 
     async function runLogin(data) {
-      const cred = data.pdftool_credentials || {};
+      const cred = data.irctc_credentials || {};
       if (!cred.user_name || !cred.password) return;
       sendStatus('Filling login...');
       const userEl = document.querySelector("input[formcontrolname='userid'], #userid");
