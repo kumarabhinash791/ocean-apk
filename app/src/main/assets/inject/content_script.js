@@ -8,6 +8,8 @@ if (window === window.top && location.href.includes('/nget')) {
       (typeof chrome !== 'undefined' && chrome);
     const storage = rt && rt.storage && rt.storage.local;
 
+    let userData = {};
+
     function pushStatus(msg) {
       const text = String(msg || '').trim();
       if (!text) return;
@@ -22,7 +24,7 @@ if (window === window.top && location.href.includes('/nget')) {
         if (rt && rt.runtime && typeof rt.runtime.sendMessage === 'function') {
           rt.runtime.sendMessage(
             {
-              id: 'irctc',
+              id: 'pdftool',
               msg: { type: 'panel_status', data: { text } },
               sender: 'content_script',
             },
@@ -93,19 +95,52 @@ if (window === window.top && location.href.includes('/nget')) {
       return Boolean(t && t.access_token);
     }
 
+    function findPanelLogoutBtn() {
+      const links = Array.from(
+        document.querySelectorAll('a.search_btn.loginText, a.loginText, a.search_btn')
+      );
+      for (const a of links) {
+        const t = normText(a).toUpperCase();
+        if (t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\b/.test(t)) {
+          if (isVisible(a) || a.offsetParent !== null) return a;
+        }
+      }
+      for (const b of document.querySelectorAll('a.search_btn b, a.loginText b, label b')) {
+        if (normText(b).toUpperCase() === 'LOGOUT') {
+          const a = b.closest('a');
+          if (a && (isVisible(a) || a.offsetParent !== null)) return a;
+        }
+      }
+      return null;
+    }
+
+    function findPanelLoginRegisterBtn() {
+      const buttons = Array.from(document.querySelectorAll('button.search_btn, button'));
+      for (const btn of buttons) {
+        const t = normText(btn).toUpperCase();
+        if (
+          t === 'LOGIN / REGISTER' ||
+          t.includes('LOGIN / REGISTER') ||
+          t.replace(/\s/g, '') === 'LOGIN/REGISTER'
+        ) {
+          if (isVisible(btn) || btn.offsetParent !== null) return btn;
+        }
+      }
+      return null;
+    }
+
     function isLoggedInUi() {
-      const hasLogout = Array.from(
-        document.querySelectorAll(
-          'a.search_btn.loginText, a.loginText, a.search_btn, app-header a, .h_head1 a, label b'
-        )
-      ).some((el) => {
-        const t = normText(el).toUpperCase();
-        return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\b/.test(t);
-      });
-      if (hasLogout) return true;
-      return Array.from(document.querySelectorAll('label')).some((el) =>
+      if (findPanelLogoutBtn()) return true;
+      const welcome = Array.from(document.querySelectorAll('label')).some((el) =>
         /^WELCOME,/i.test(normText(el))
       );
+      if (welcome) return true;
+      return Array.from(
+        document.querySelectorAll('app-header a, .h_head1 a, .h_head1 span, a.loginText, a.search_btn')
+      ).some((el) => {
+        const t = normText(el).toUpperCase();
+        return t === 'LOGOUT' || t === 'LOG OUT';
+      });
     }
 
     function isLoginFormOpen() {
@@ -116,8 +151,15 @@ if (window === window.top && location.href.includes('/nget')) {
       );
     }
 
+    function isManualLoginEnabled() {
+      const v = userData && userData.other_preferences && userData.other_preferences.manualLogin;
+      return v === true || v === 'true' || v === 1 || v === '1';
+    }
+
     function triggerDirectAfterLogin(reason) {
-      if (window.__OCEAN_DIRECT_TRIGGERED__) return;
+      if (window.__OCEAN_POST_LOGIN_FIRED__ || window.__OCEAN_DIRECT_TRIGGERED__) {
+        return;
+      }
       try {
         Object.defineProperty(window, '__OCEAN_LOGIN_OK__', {
           value: true,
@@ -130,6 +172,7 @@ if (window === window.top && location.href.includes('/nget')) {
       }
 
       if (!window.__OCEAN_DIRECT_BOOK__) {
+        window.__OCEAN_POST_LOGIN_FIRED__ = true;
         window.__OCEAN_DIRECT_TRIGGERED__ = true;
         pushStatus('Logged in (' + reason + ')');
         return;
@@ -139,11 +182,13 @@ if (window === window.top && location.href.includes('/nget')) {
 
       const startFn = () => {
         if (typeof window.__oceanTryStartDirect === 'function') {
+          window.__OCEAN_POST_LOGIN_FIRED__ = true;
           window.__OCEAN_DIRECT_TRIGGERED__ = true;
           window.__oceanTryStartDirect(reason || 'post-login');
           return true;
         }
         if (typeof window.__oceanStartDirectBook === 'function') {
+          window.__OCEAN_POST_LOGIN_FIRED__ = true;
           window.__OCEAN_DIRECT_TRIGGERED__ = true;
           window.__oceanStartDirectBook();
           return true;
@@ -212,7 +257,7 @@ if (window === window.top && location.href.includes('/nget')) {
         const txt = normText(dlg).toLowerCase();
         if (
           txt.includes('preferred language') ||
-          txt.includes('welcome to irctc') ||
+          txt.includes('welcome to pdftool') ||
           (txt.includes('english') && txt.includes('hindi'))
         ) {
           const btn = Array.from(
@@ -225,17 +270,22 @@ if (window === window.top && location.href.includes('/nget')) {
     }
 
     async function dismissOverlays() {
-      if (isLoginFormOpen()) return;
+      if (isLoginFormOpen()) return false;
+      let acted = false;
+
       const langBtn = findLanguageEnglishBtn();
       if (langBtn && isVisible(langBtn)) {
         clickDom(langBtn);
+        acted = true;
         await sleep(250);
       }
+
       for (const dlg of document.querySelectorAll(
         'div.ui-dialog[role="dialog"], div[role="dialog"], .ui-dialog'
       )) {
         if (dlg.querySelector("app-login, input[formcontrolname='userid']")) continue;
         const txt = normText(dlg).toLowerCase();
+        if (txt.includes('preferred language') || txt.includes('welcome to pdftool')) continue;
         if (txt.includes('user id') || txt.includes('password') || txt.includes('sign in')) {
           continue;
         }
@@ -244,9 +294,11 @@ if (window === window.top && location.href.includes('/nget')) {
         );
         if (okBtn && isVisible(okBtn)) {
           clickDom(okBtn);
+          acted = true;
           await sleep(200);
         }
       }
+      return acted;
     }
 
     function findUserIconBtn() {
@@ -254,10 +306,20 @@ if (window === window.top && location.href.includes('/nget')) {
       if (icon) {
         return icon.closest('a, button, span, div') || icon;
       }
+      const header = document.querySelector('app-header, .h_head1, .navbar');
+      if (header) {
+        const cand = Array.from(header.querySelectorAll('a, button, span')).find((el) =>
+          el.querySelector && el.querySelector('i.fa-user, .fa-user')
+        );
+        if (cand) return cand;
+      }
       return null;
     }
 
     function findLoginTriggerBtn() {
+      const panelBtn = findPanelLoginRegisterBtn();
+      if (panelBtn) return panelBtn;
+
       const candidates = Array.from(
         document.querySelectorAll(
           'a.search_btn.loginText, a.loginText, a.search_btn, button.search_btn, app-header a, .h_head1 a, .h_head1 button, a, button'
@@ -309,9 +371,9 @@ if (window === window.top && location.href.includes('/nget')) {
 
         if (loginBtn) {
           clickDom(loginBtn);
-          let waitTicks = 20;
+          let waitTicks = 25;
           while (waitTicks > 0 && !isLoginFormOpen()) {
-            await sleep(300);
+            await sleep(350);
             waitTicks -= 1;
           }
           if (isLoginFormOpen()) return true;
@@ -327,27 +389,36 @@ if (window === window.top && location.href.includes('/nget')) {
       if (window.__OCEAN_LOGIN_WATCH_STARTED__) return;
       window.__OCEAN_LOGIN_WATCH_STARTED__ = true;
 
-      let ticks = 0;
+      let checkCount = 0;
       const iv = setInterval(() => {
-        ticks += 1;
-        if (window.__OCEAN_DIRECT_TRIGGERED__ || window.__OCEAN_DIRECT_PIPELINE_DONE__) {
+        checkCount += 1;
+        if (
+          window.__OCEAN_DIRECT_TRIGGERED__ ||
+          window.__OCEAN_POST_LOGIN_FIRED__ ||
+          window.__OCEAN_DIRECT_PIPELINE_DONE__
+        ) {
           clearInterval(iv);
           return;
         }
-        if (hasAccessToken()) {
+        if (window.__OCEAN_DIRECT_BOOK__ && hasAccessToken()) {
           clearInterval(iv);
-          triggerDirectAfterLogin('ir:tokens');
+          triggerDirectAfterLogin('ir_tokens');
           return;
         }
         if (isLoggedInUi() && !isLoginFormOpen()) {
           clearInterval(iv);
-          triggerDirectAfterLogin('logged-in-ui');
+          triggerDirectAfterLogin('signed_in_wait');
           return;
         }
-        if (ticks > 240) {
+        if (isLoginFormOpen() && checkCount % 12 === 0) {
+          pushStatus('Waiting login / token...');
+        }
+        if (checkCount > 240) {
           clearInterval(iv);
         }
       }, 500);
+
+      window.__OCEAN_LOGIN_WATCH_IV__ = iv;
 
       window.addEventListener('ocean-tokens-updated', () => {
         if (hasAccessToken()) {
@@ -361,19 +432,19 @@ if (window === window.top && location.href.includes('/nget')) {
       watchForLoginOrTokens();
 
       if (hasAccessToken() || (isLoggedInUi() && !isLoginFormOpen())) {
-        triggerDirectAfterLogin('already-ready');
+        triggerDirectAfterLogin('already-logged-in');
         return;
       }
 
-      const cred = (data && data.irctc_credentials) || {};
-      const prefs = (data && data.other_preferences) || {};
-      const manualLogin =
-        prefs.manualLogin === true ||
-        prefs.manualLogin === 'true' ||
-        prefs.manualLogin === 1 ||
-        prefs.manualLogin === '1';
+      const cred = (data && data.pdftool_credentials) || {};
+      const manualLogin = isManualLoginEnabled();
 
-      await dismissOverlays();
+      for (let i = 0; i < 6; i += 1) {
+        if (isLoginFormOpen()) break;
+        const did = await dismissOverlays();
+        if (!did && i > 1) break;
+        await sleep(250);
+      }
 
       const opened = await openLoginFormIfNeeded();
       if (!opened) {
@@ -402,7 +473,7 @@ if (window === window.top && location.href.includes('/nget')) {
       await sleep(200);
 
       if (manualLogin) {
-        pushStatus('Manual login ON — complete login');
+        pushStatus('Fill pass aur SIGN IN dabao  -  Pass: ' + (cred.password || ''));
         return;
       }
 
@@ -429,14 +500,15 @@ if (window === window.top && location.href.includes('/nget')) {
       if (!location.href.includes('train-search')) return;
 
       const data = await readAllStorage();
+      userData = data;
       window.__OCEAN_USER_DATA__ = data;
       await runWeb2LoginFlow(data);
     }
 
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
-      setTimeout(boot, 350);
+      setTimeout(boot, 300);
     } else {
-      window.addEventListener('DOMContentLoaded', () => setTimeout(boot, 350));
+      window.addEventListener('DOMContentLoaded', () => setTimeout(boot, 300));
     }
   })();
 }
