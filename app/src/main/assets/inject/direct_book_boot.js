@@ -23,7 +23,7 @@
       if (rt && typeof rt.sendMessage === 'function') {
         rt.sendMessage(
           {
-            id: 'pdftool',
+            id: 'irctc',
             msg: { type: 'panel_status', data: { text: line } },
             sender: 'content_script',
           },
@@ -109,7 +109,7 @@
   function buildAllDetails(store) {
     const j = store.journey_details || {};
     const op = store.other_preferences || {};
-    const cred = store.pdftool_credentials || {};
+    const cred = store.irctc_credentials || {};
     const passengers = Array.isArray(store.passenger_details) ? store.passenger_details : [];
     const list = passengers
       .filter((p) => p && p.name && p.age && p.gender)
@@ -136,7 +136,7 @@
     if (!tn) throw new Error('Train number missing');
     if (!cls || cls === 'ALL') throw new Error('Class select karo');
     if (!date || date.length !== 8) throw new Error('Journey date missing');
-    if (!wsUser) throw new Error('pdftool username missing');
+    if (!wsUser) throw new Error('irctc username missing');
     if (!mobile) throw new Error('Mobile number missing');
 
     const fl = store.fare_limit || {};
@@ -174,7 +174,7 @@
   function resolveDirectQrPayment(method) {
     const key = String(method || '').toUpperCase();
     if (key.includes('IRCWA') || key.includes('EWALLET')) {
-      return { bankId: '1000', mode: 'ewallet', label: 'pdftool eWallet', txnType: 7, paramList: [{ key: 'TXN_PASSWORD', value: '' }] };
+      return { bankId: '1000', mode: 'ewallet', label: 'irctc eWallet', txnType: 7, paramList: [{ key: 'TXN_PASSWORD', value: '' }] };
     }
     if (key.includes('RAZORPAY')) {
       return { bankId: '105', mode: 'razorpay', label: 'Razorpay UPI', txnType: 1, paramList: [] };
@@ -199,7 +199,7 @@
       const TOK = readTokens();
       const store = readStorage();
       const allDetails = buildAllDetails(store);
-      const api = new pdftoolDirectBookingJS(TOK, log);
+      const api = new irctcDirectBookingJS(TOK, log);
 
       await api.ensureFreshTokens();
       await api.fetchTrainList(allDetails);
