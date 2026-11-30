@@ -117,11 +117,58 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
     private void injectScriptsIntoTarget(WebView view) {
         boolean isDirect = "direct".equals(currentMode);
 
+        String resetFlagsJs = !injectedOnce
+                ? "window.__OCEAN_DIRECT_PIPELINE_DONE__ = false;" +
+                  "window.__OCEAN_DIRECT_TRIGGERED__ = false;" +
+                  "window.__OCEAN_LOGIN_WATCH_STARTED__ = false;" +
+                  "window.__OCEAN_LOGIN_OK__ = false;" +
+                  "window.__OCEAN_DIRECT_BOOT__ = false;" +
+                  "window.__OCEAN_WEB2_CS_READY__ = false;"
+                : "";
+
         String bootstrap =
+                resetFlagsJs +
                 "window.__OCEAN_STORAGE__ = " + currentStorageJson + ";" +
                 (isDirect ? "window.__OCEAN_DIRECT_BOOK__ = true;" : "") +
-                "window.__oceanPushPanelStatus = function(msg){ if(window.OceanBridge) OceanBridge.pushStatus(String(msg||'')); };" +
-                "window.__oceanNativeDirectBook = function(payload){ if(window.OceanBridge) OceanBridge.runDirectHost(JSON.stringify(payload||{})); };" +
+                "window.__oceanPushPanelStatus = function(msg){" +
+                "  if(window.OceanBridge && typeof window.OceanBridge.pushStatus === 'function'){" +
+                "    window.OceanBridge.pushStatus(String(msg||''));" +
+                "  }" +
+                "};" +
+                "window.__oceanHostPending = window.__oceanHostPending || new Map();" +
+                "window.__oceanResolveHostCall = function(reqId, ok, resultJson, errMsg){" +
+                "  const p = window.__oceanHostPending.get(String(reqId));" +
+                "  if(!p) return;" +
+                "  window.__oceanHostPending.delete(String(reqId));" +
+                "  if(ok){" +
+                "    let parsed = null;" +
+                "    try { parsed = resultJson ? JSON.parse(resultJson) : { ok: true }; } catch(_) { parsed = { ok: true, raw: resultJson }; }" +
+                "    p.resolve(parsed);" +
+                "  } else {" +
+                "    p.reject(new Error(errMsg || 'Direct Host failed'));" +
+                "  }" +
+                "};" +
+                "window.__oceanNativeDirectBook = function(payload){" +
+                "  return new Promise((resolve, reject) => {" +
+                "    const reqId = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 8);" +
+                "    const timer = setTimeout(() => {" +
+                "      window.__oceanHostPending.delete(reqId);" +
+                "      reject(new Error('Direct Host timeout'));" +
+                "    }, 360000);" +
+                "    window.__oceanHostPending.set(reqId, {" +
+                "      resolve: (v) => { clearTimeout(timer); resolve(v); }," +
+                "      reject: (e) => { clearTimeout(timer); reject(e); }" +
+                "    });" +
+                "    const enriched = Object.assign({}, payload || {}, { __reqId: reqId });" +
+                "    if(window.OceanBridge && typeof window.OceanBridge.runDirectHost === 'function'){" +
+                "      window.OceanBridge.runDirectHost(JSON.stringify(enriched));" +
+                "    } else {" +
+                "      clearTimeout(timer);" +
+                "      window.__oceanHostPending.delete(reqId);" +
+                "      reject(new Error('OceanBridge.runDirectHost missing'));" +
+                "    }" +
+                "  });" +
+                "};" +
                 "window.__oceanWaitPtFareProceed = function(){ return Promise.resolve(true); };" +
                 "window.__oceanWaitIfSiblingInit = function(){ return Promise.resolve(true); };" +
                 "window.__oceanMarkInitPaymentSuccess = function(){ return Promise.resolve({ok:true}); };" +
@@ -173,6 +220,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 String startUrl = cfg.optString("startUrl", "https://www.irctc.co.in/nget/train-search");
                 injectedOnce = false;
 
+                onQrHide();
                 onStatus("Launching · " + currentMode.toUpperCase());
                 showTargetView();
                 wvTarget.loadUrl(startUrl);
@@ -187,15 +235,49 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
         runOnUiThread(() -> {
             try {
                 JSONObject p = new JSONObject(directJson);
+                String reqId = p.optString("__reqId", "");
                 String mode = p.optString("mode", "phonepe");
                 String runnerFn = "paytm".equals(mode) ? "__oceanRunPaytmOnly"
                         : "razorpay".equals(mode) ? "__oceanRunRazorpayOnly"
                         : "ipay".equals(mode) ? "__oceanRunIpayOnly"
                         : "__oceanRunPhonePeOnly";
-                wvHost.evaluateJavascript("window." + runnerFn + "(" + directJson + ")", null);
+
+                String js = "Promise.resolve().then(() => {" +
+                        "  if (typeof window." + runnerFn + " !== 'function') {" +
+                        "    throw new Error('" + runnerFn + " not available in host');" +
+                        "  }" +
+                        "  return window." + runnerFn + "(" + directJson + ");" +
+                        "}).then((res) => {" +
+                        "  const raw = JSON.stringify(res || { ok: true });" +
+                        "  if (window.OceanBridge && typeof window.OceanBridge.onHostResult === 'function') {" +
+                        "    window.OceanBridge.onHostResult(" + JSONObject.quote(reqId) + ", true, raw, '');" +
+                        "  }" +
+                        "}).catch((err) => {" +
+                        "  const msg = (err && err.message) ? err.message : String(err || 'Host error');" +
+                        "  if (window.OceanBridge && typeof window.OceanBridge.onHostResult === 'function') {" +
+                        "    window.OceanBridge.onHostResult(" + JSONObject.quote(reqId) + ", false, '', msg);" +
+                        "  }" +
+                        "});";
+
+                wvHost.evaluateJavascript(js, null);
             } catch (Exception e) {
                 onStatus("Host error: " + e.getMessage());
             }
+        });
+    }
+
+    public void deliverHostResultToTarget(String reqId, boolean ok, String resultJson, String errMsg) {
+        runOnUiThread(() -> {
+            if (wvTarget == null || reqId == null || reqId.isEmpty()) return;
+            String js = "if (typeof window.__oceanResolveHostCall === 'function') {" +
+                    "  window.__oceanResolveHostCall(" +
+                    JSONObject.quote(reqId) + ", " +
+                    ok + ", " +
+                    JSONObject.quote(resultJson != null ? resultJson : "") + ", " +
+                    JSONObject.quote(errMsg != null ? errMsg : "") +
+                    ");" +
+                    "}";
+            wvTarget.evaluateJavascript(js, null);
         });
     }
 
