@@ -38,7 +38,7 @@ class EwalletDirectHandlerJS {
   }
 
   async verifyPayment() {
-    const url = `https://www.wps.pdftool.co.in/eticketing/protected/mapps1/verifyPayment/${this.clientTxnId}`;
+    const url = `https://www.wps.irctc.co.in/eticketing/protected/mapps1/verifyPayment/${this.clientTxnId}`;
     const headers = {
       accept: 'application/json, text/plain, */*',
       authorization: `Bearer ${this.TOK.access_token || ''}`,
@@ -47,8 +47,8 @@ class EwalletDirectHandlerJS {
       'content-type': 'application/json; charset=UTF-8',
       greq: this.TOK.greq || '',
       'spa-csrf-token': this.csrf || this.TOK.csrf || '',
-      referer: 'https://www.pdftool.co.in/',
-      origin: 'https://www.pdftool.co.in',
+      referer: 'https://www.irctc.co.in/',
+      origin: 'https://www.irctc.co.in',
       'user-agent': navigator.userAgent,
     };
 
