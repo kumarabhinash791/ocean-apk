@@ -1,7 +1,7 @@
-class irctcDirectBookingJS {
+class pdftoolDirectBookingJS {
   constructor(TOK, onLog) {
     this.TOK = TOK || {};
-    this.BASE = 'https://www.irctc.co.in';
+    this.BASE = 'https://www.pdftool.co.in';
     this.port = 'JS-Direct';
     this.onLog = typeof onLog === 'function' ? onLog : null;
     this.lastClientTxnId = null;
@@ -10,7 +10,7 @@ class irctcDirectBookingJS {
 
   log(msg) {
     const line = String(msg);
-    console.log(`[${this.port}] [irctc-Direct] ${line}`);
+    console.log(`[${this.port}] [pdftool-Direct] ${line}`);
     if (this.onLog) {
       this.onLog(line);
       return;
@@ -20,6 +20,10 @@ class irctcDirectBookingJS {
         window.__oceanPushPanelStatus(line);
       }
     } catch (_) {}
+  }
+
+  downloadRunLog() {
+    return null;
   }
 
   genClientTxnId(len = 8) {
@@ -132,7 +136,7 @@ class irctcDirectBookingJS {
     return 0;
   }
 
-  pushPanelAvailFromStatus(statusStr, amount) {
+  pushPanelAvailFromStatus(statusStr, amount, phase) {
     const p = this.parseAvailKind(statusStr);
     const a = Number(amount);
     let amtTxt = 0;
@@ -153,6 +157,7 @@ class irctcDirectBookingJS {
       seats = m ? parseInt(m[1], 10) : 0;
     }
     this.log(`${label}-${seats}|${amtTxt}`);
+    if (phase) console.log(`[panel:${phase}] ${label}-${seats}|${amtTxt}`);
   }
 
   metricsFromAvlFareResponse(data) {
@@ -190,19 +195,20 @@ class irctcDirectBookingJS {
   }
 
   makeHeaders(referer, csrf) {
+    const ua = navigator.userAgent;
     const tokenCsrf = csrf || this.TOK.csrf || '';
     return {
       accept: 'application/json, text/plain, */*',
-      'accept-language': navigator.language || 'en-US,en;q=0.9',
+      'accept-language': 'en-US,en;q=0.0',
       'content-type': 'application/json; charset=UTF-8',
       'content-language': 'en',
       authorization: `Bearer ${this.TOK.access_token || ''}`,
       bmiyek: this.TOK.refresh_token || '',
       greq: this.TOK.greq || '',
       bmirak: 'webbm',
-      origin: 'https://www.irctc.co.in',
-      referer: referer || 'https://www.irctc.co.in/nget/train-search',
-      'user-agent': navigator.userAgent,
+      origin: 'https://www.pdftool.co.in',
+      referer: referer || 'https://www.pdftool.co.in/nget/train-search',
+      'user-agent': ua,
       ...(tokenCsrf ? { 'spa-csrf-token': String(tokenCsrf) } : {}),
     };
   }
@@ -310,7 +316,7 @@ class irctcDirectBookingJS {
     opts = {},
     {
       maxRetries = 100,
-      delayMs = 350,
+      delayMs = 300,
       longDelay = false,
       acceptStatus = null,
       extraRetry = null,
@@ -335,20 +341,28 @@ class irctcDirectBookingJS {
 
       if (clientIp) {
         clientIpFails += 1;
-        if (statusLabel) this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
+        const why = ' (510/Client IP)';
+        if (statusLabel) this.log(`${statusLabel} (${clientIpFails})${why}`);
+        else this.log(`⚠️ Retry ${clientIpFails}/3 status=${res.status}${why}`);
         if (clientIpFails >= 3) {
-          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
-          err.panelStatus = `${statusLabel || 'Request'} (${clientIpFails}) (510/Client IP)`;
-          err.code = 'CLIENT_IP_510';
-          throw err;
+          if (statusLabel) {
+            const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
+            err.panelStatus = `${statusLabel} (${clientIpFails})${why}`;
+            err.code = 'CLIENT_IP_510';
+            throw err;
+          }
+          return res;
         }
         await new Promise((r) => setTimeout(r, 10000));
         continue;
       }
 
       const why = blocked ? ' (Akamai/high-load)' : needExtra ? ' (seat not open)' : '';
+      const attempt = i + 1;
       if (statusLabel) {
-        this.log(`${statusLabel} (${i + 1})${why}`);
+        this.log(`${statusLabel} (${attempt})${why}`);
+      } else {
+        this.log(`⚠️ Retry ${attempt}/${maxRetries} status=${res.status}${why}`);
       }
       if (i < maxRetries - 1) {
         const wait = longDelay
@@ -365,7 +379,7 @@ class irctcDirectBookingJS {
     const opts = {
       method: 'POST',
       body: load,
-      referer: 'https://www.irctc.co.in/nget/booking/psgninput',
+      referer: 'https://www.pdftool.co.in/nget/booking/psgninput',
     };
     const statusLabel = 'Passenger Submit';
     const maxHighLoad = 100;
@@ -383,8 +397,11 @@ class irctcDirectBookingJS {
         clientIpFails += 1;
         this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
         if (clientIpFails >= 3) {
-          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
-          err.panelStatus = `${statusLabel} (${clientIpFails}) (510/Client IP)`;
+          const panelMsg = `${statusLabel} (${clientIpFails}) (510/Client IP)`;
+          const err = new Error(
+            '510 Unable to Process / Client IP — 3 retries failed. Script stop.'
+          );
+          err.panelStatus = panelMsg;
           err.code = 'CLIENT_IP_510';
           throw err;
         }
@@ -411,18 +428,35 @@ class irctcDirectBookingJS {
     }
   }
 
-  mapPassenger(p, index) {
+  mapPassenger(p, i) {
     return {
       passengerName: String(p.name || '').trim().slice(0, 16),
       passengerAge: Number(p.age || 0),
       passengerGender: String(p.gender || '').toUpperCase() === 'F' ? 'F' : 'M',
-      passengerBerthChoice: p.berth || '',
-      passengerFoodChoice: p.food || null,
+      passengerBerthChoice: '',
+      passengerFoodChoice: null,
       passengerFoodChoiceBackUp: 'D',
       passengerBedrollChoice: null,
       passengerNationality: 'IN',
-      passengerSerialNumber: index + 1,
-      childBerthFlag: Boolean(p.childBerth),
+      passengerCardTypeMaster: null,
+      passengerCardNumberMaster: null,
+      psgnConcType: null,
+      psgnConcCardId: null,
+      psgnConcDOB: null,
+      psgnConcCardExpiryDate: null,
+      psgnConcDOBP: null,
+      softMemberId: null,
+      softMemberFlag: null,
+      psgnConcCardExpiryDateP: null,
+      passengerVerified: false,
+      masterPsgnId: null,
+      mpMemberFlag: null,
+      passengerForceNumber: null,
+      passConcessionType: '0',
+      passUPN: null,
+      passBookingCode: null,
+      passengerSerialNumber: i + 1,
+      childBerthFlag: true,
       passengerCardType: 'NULL_IDCARD',
       passengerIcardFlag: false,
       passengerCardNumber: null,
@@ -432,7 +466,7 @@ class irctcDirectBookingJS {
   async ensureFreshTokens() {
     this.log('Refreshing session (validateUser)...');
     const path = '/eticketing/protected/mapps1/validateUser?source=3';
-    const referer = 'https://www.irctc.co.in/nget/train-search';
+    const referer = 'https://www.pdftool.co.in/nget/train-search';
 
     let r = await this.request(path, { method: 'GET', referer });
     this.stopOnInvalidToken(r);
@@ -443,7 +477,8 @@ class irctcDirectBookingJS {
         await this.request(path, { method: 'GET', referer });
       }
     }
-    this.log('Session check status: ' + r.status);
+    if (!this.TOK.csrf) throw new Error('Token refresh failed (no CSRF). Re-login.');
+    this.log('Session OK');
     return this.TOK;
   }
 
@@ -465,10 +500,16 @@ class irctcDirectBookingJS {
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/altAvlEnq/TC',
-      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/train-search' },
-      { maxRetries: 100, delayMs: 350, longDelay: true, statusLabel: 'Checking train list' }
+      {
+        method: 'POST',
+        body,
+        referer: 'https://www.pdftool.co.in/nget/train-search',
+      },
+      { maxRetries: 20, delayMs: 400, statusLabel: 'Checking train list' }
     );
-    if (!res || res.status >= 400) throw new Error('Train list failed');
+    if (!res || res.status >= 400) {
+      throw new Error(`Train list failed: ${JSON.stringify(res && res.data)}`);
+    }
     this.log('altAvlEnq OK');
     return res;
   }
@@ -485,9 +526,10 @@ class irctcDirectBookingJS {
     if (targetH > 0) {
       const target = new Date();
       target.setHours(targetH, 59, 59, 0);
-      while (Date.now() < target.getTime()) {
-        const leftSec = Math.ceil((target.getTime() - Date.now()) / 1000);
-        this.log(`Waiting for ${q} booking... ${leftSec}s`);
+      while (true) {
+        const left = target.getTime() - Date.now();
+        if (left <= 0) break;
+        this.log(`⏳ Waiting for ${q} booking... ${Math.ceil(left / 1000)}s`);
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
@@ -511,10 +553,10 @@ class irctcDirectBookingJS {
 
     const res = await this.requestWithRetry(
       path,
-      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
+      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/booking/train-list' },
       {
         maxRetries: 100,
-        delayMs: 350,
+        delayMs: 300,
         statusLabel: 'Checking availability',
         extraRetry: (o) => {
           const st =
@@ -523,7 +565,9 @@ class irctcDirectBookingJS {
         },
       }
     );
-    if (!res || res.status >= 400) throw new Error('Availability check failed');
+    if (!res || res.status >= 400) {
+      throw new Error(`Avl fare failed: ${JSON.stringify(res && res.data)}`);
+    }
 
     const avlSt =
       (res.data && res.data.avlDayList && res.data.avlDayList[0] && res.data.avlDayList[0].availablityStatus) ||
@@ -539,7 +583,7 @@ class irctcDirectBookingJS {
     }
 
     const avlMetrics = this.metricsFromAvlFareResponse(res.data);
-    this.pushPanelAvailFromStatus(avlSt, avlMetrics.amount);
+    this.pushPanelAvailFromStatus(avlSt, avlMetrics.amount, 'avl');
     this.log('avlFarenquiry OK');
     return res;
   }
@@ -563,14 +607,30 @@ class irctcDirectBookingJS {
       quotaCode: details.quota,
       srcStn: details.from,
       trainNo: String(details.trainNo),
+      autoUpgradationSelected: false,
+      captureAddress: 0,
+      clusterFlag: 'N',
+      cod: 'false',
+      gnToCkOpted: false,
+      journalistBooking: false,
+      onwardFlag: 'N',
+      passBooking: false,
+      paymentType: 1,
       reservationMode: 'WS_TA_B2C',
+      twoPhaseAuthRequired: false,
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/boardingStationEnq',
-      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
-      { maxRetries: 60, delayMs: 350, statusLabel: 'Checking boarding' }
+      {
+        method: 'POST',
+        body,
+        referer: 'https://www.pdftool.co.in/nget/booking/train-list',
+      },
+      { maxRetries: 100, delayMs: 300, statusLabel: 'Checking boarding' }
     );
-    if (!res || res.status >= 400) throw new Error('Boarding enquiry failed');
+    if (!res || res.status >= 400) {
+      throw new Error(`Boarding enq failed: ${JSON.stringify(res && res.data)}`);
+    }
     this.log('boardingStationEnq OK');
     return res;
   }
@@ -588,6 +648,7 @@ class irctcDirectBookingJS {
       Array.isArray(details.passengers) && details.passengers.length
         ? details.passengers.slice(0, 6)
         : [details.passenger];
+    const paxList = passengers.map((p, i) => this.mapPassenger(p, i));
     const cnfOnly = details.bookOnlyIfCnf !== false;
 
     const lap = {
@@ -607,18 +668,18 @@ class irctcDirectBookingJS {
       bookOnlyIfCnf: cnfOnly,
       addMealInput: null,
       concessionBooking: false,
-      passengerList: passengers.map((p, i) => this.mapPassenger(p, i)),
+      passengerList: paxList,
       ssQuotaSplitCoach: 'Y',
     };
 
-    const payload = {
+    const load = {
       clusterFlag: 'N',
       onwardFlag: 'N',
       cod: 'false',
       reservationMode: 'WS_TA_B2C',
       autoUpgradationSelected: true,
       gnToCkOpted: false,
-      paymentType: String(details.paymentType || 2),
+      paymentType: String(details.paymentType),
       twoPhaseAuthRequired: false,
       captureAddress: 0,
       wsUserLogin: wsUser,
@@ -628,15 +689,47 @@ class irctcDirectBookingJS {
       reservationUptoStation: details.to,
       mobileNumber: details.mobile,
       ticketType: 'E',
+      mainJourneyTxnId: null,
+      mainJourneyPnr: '',
       captcha: '',
+      generalistChildConfirm: false,
+      ftBooking: false,
+      loyaltyRedemptionBooking: false,
+      loyaltyBankId: null,
+      loyaltyNumber: null,
+      nosbBooking: false,
+      warrentType: 0,
+      ftTnCAgree: false,
+      bookingChoice: 1,
+      bookingConfirmChoice: 1,
       bookOnlyIfCnf: cnfOnly,
+      returnJourney: false,
+      connectingJourney: false,
+      noFood: false,
       lapAvlRequestDTO: [lap],
+      gstDetails: { gstIn: '', error: null },
+      tktAddress: null,
     };
 
-    const res = await this.requestAllLapWithPolicy(payload);
+    const res = await this.requestAllLapWithPolicy(load);
 
-    if (this.isAllLapIncomplete(res) && !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)) {
-      throw new Error('allLap incomplete / high-load');
+    if (this.isClientIpBlock(res && res.status, res && res.text)) {
+      const err = new Error(
+        '510 Unable to Process / Client IP — 3 retries failed. Script stop.'
+      );
+      err.panelStatus = 'Passenger Submit (510/Client IP)';
+      err.code = 'CLIENT_IP_510';
+      throw err;
+    }
+
+    if (
+      this.isAllLapIncomplete(res) &&
+      !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)
+    ) {
+      const snippet = String((res && res.text) || '').slice(0, 180);
+      throw new Error(
+        `allLap incomplete / high-load (no avlFareResponseDTO[0]). status=${res && res.status} body=${snippet}`
+      );
     }
 
     const cap = res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion;
@@ -651,7 +744,7 @@ class irctcDirectBookingJS {
     this.log(`allLap done | avl=${avlStatus} | captcha=${captchaRequired ? 'yes' : 'no'}`);
     const lapMetrics = this.metricsFromLapResponse(res.data);
     if (proceed.ok && (lapMetrics.amount > 0 || avlStatus)) {
-      this.pushPanelAvailFromStatus(avlStatus, lapMetrics.amount);
+      this.pushPanelAvailFromStatus(avlStatus, lapMetrics.amount, 'lap');
     }
     if (!proceed.ok) {
       const msg = proceed.panelStatus || 'NOT AVAILABLE';
@@ -675,19 +768,39 @@ class irctcDirectBookingJS {
   }
 
   async addonServices({ captcha, clientTxnId, paymentType }) {
+    this.log(
+      `Direct: addonServices (captchaAns=${captcha == null || captcha === '' ? 'null' : 'set'})...`
+    );
+    const captchaAns =
+      captcha === null || captcha === undefined || String(captcha).trim() === ''
+        ? null
+        : String(captcha).trim();
+
     const body = {
-      captchaAns: captcha === null || captcha === undefined || String(captcha).trim() === '' ? null : String(captcha).trim(),
+      captchaAns,
       captchaType: 'BOOKINGWS',
       clientTxnId,
-      paymentType: paymentType || 2,
+      paymentType,
       addonLapServices: [{ travelInsuranceOpted: true }],
     };
+
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/addonServices',
-      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/reviewBooking' },
-      { maxRetries: 60, delayMs: 350, statusLabel: 'Addon services', acceptStatus: (r) => r.status === 400 }
+      {
+        method: 'POST',
+        body,
+        referer: 'https://www.pdftool.co.in/nget/booking/reviewBooking',
+      },
+      {
+        maxRetries: 100,
+        delayMs: 300,
+        acceptStatus: (r) => r.status === 400,
+      }
     );
-    const errMsg = String((res && res.data && (res.data.errorMessage || res.data.errorMsg)) || '').trim();
+
+    const errMsg = String(
+      (res && res.data && (res.data.errorMessage || res.data.errorMsg)) || ''
+    ).trim();
     if (errMsg) {
       const seatMsg = this.seatStopPanelStatus('', errMsg);
       if (seatMsg) {
@@ -714,11 +827,15 @@ class irctcDirectBookingJS {
     const path = `/eticketing/protected/mapps1/bookingInitPayment/${clientTxnId}?insurenceApplicable=`;
     const res = await this.requestWithRetry(
       path,
-      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions' },
-      { maxRetries: 60, delayMs: 1200, statusLabel: 'Init payment' }
+      {
+        method: 'POST',
+        body,
+        referer: 'https://www.pdftool.co.in/nget/payment/bkgPaymentOptions',
+      },
+      { maxRetries: 100, delayMs: 5000 }
     );
     if (!res || res.status !== 200 || this.isAkamaiBlock(res.status, res.text)) {
-      throw new Error('bookingInitPayment failed');
+      throw new Error(`bookingInitPayment failed: ${res && res.status}`);
     }
     this.log('bookingInitPayment OK');
     return res;
