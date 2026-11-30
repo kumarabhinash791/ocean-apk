@@ -23,6 +23,9 @@ import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends AppCompatActivity implements OceanBridge.Callbacks {
 
+    private static final String CHROME_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
     private WebView wvUi;
     private WebView wvTarget;
     private WebView wvHost;
@@ -59,6 +62,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
         setupWebView(wvUi, bridge);
         setupWebView(wvTarget, bridge);
         setupWebView(wvHost, bridge);
+        wvTarget.getSettings().setUserAgentString(CHROME_USER_AGENT);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -218,6 +222,9 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 currentMode = cfg.optString("mode", "direct");
                 currentStorageJson = cfg.optString("storageJson", "{}");
                 String startUrl = cfg.optString("startUrl", "https://www.irctc.co.in/nget/train-search");
+                if (startUrl.startsWith("http://")) {
+                    startUrl = "https://" + startUrl.substring(7);
+                }
                 injectedOnce = false;
 
                 onQrHide();
