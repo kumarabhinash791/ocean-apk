@@ -1,7 +1,7 @@
-class pdftoolDirectBookingJS {
+class irctcDirectBookingJS {
   constructor(TOK, onLog) {
     this.TOK = TOK || {};
-    this.BASE = 'https://www.pdftool.co.in';
+    this.BASE = 'https://www.irctc.co.in';
     this.port = 'JS-Direct';
     this.onLog = typeof onLog === 'function' ? onLog : null;
     this.lastClientTxnId = null;
@@ -10,7 +10,7 @@ class pdftoolDirectBookingJS {
 
   log(msg) {
     const line = String(msg);
-    console.log(`[${this.port}] [pdftool-Direct] ${line}`);
+    console.log(`[${this.port}] [irctc-Direct] ${line}`);
     if (this.onLog) {
       this.onLog(line);
       return;
@@ -206,8 +206,8 @@ class pdftoolDirectBookingJS {
       bmiyek: this.TOK.refresh_token || '',
       greq: this.TOK.greq || '',
       bmirak: 'webbm',
-      origin: 'https://www.pdftool.co.in',
-      referer: referer || 'https://www.pdftool.co.in/nget/train-search',
+      origin: 'https://www.irctc.co.in',
+      referer: referer || 'https://www.irctc.co.in/nget/train-search',
       'user-agent': ua,
       ...(tokenCsrf ? { 'spa-csrf-token': String(tokenCsrf) } : {}),
     };
@@ -379,7 +379,7 @@ class pdftoolDirectBookingJS {
     const opts = {
       method: 'POST',
       body: load,
-      referer: 'https://www.pdftool.co.in/nget/booking/psgninput',
+      referer: 'https://www.irctc.co.in/nget/booking/psgninput',
     };
     const statusLabel = 'Passenger Submit';
     const maxHighLoad = 100;
@@ -466,7 +466,7 @@ class pdftoolDirectBookingJS {
   async ensureFreshTokens() {
     this.log('Refreshing session (validateUser)...');
     const path = '/eticketing/protected/mapps1/validateUser?source=3';
-    const referer = 'https://www.pdftool.co.in/nget/train-search';
+    const referer = 'https://www.irctc.co.in/nget/train-search';
 
     let r = await this.request(path, { method: 'GET', referer });
     this.stopOnInvalidToken(r);
@@ -503,7 +503,7 @@ class pdftoolDirectBookingJS {
       {
         method: 'POST',
         body,
-        referer: 'https://www.pdftool.co.in/nget/train-search',
+        referer: 'https://www.irctc.co.in/nget/train-search',
       },
       { maxRetries: 20, delayMs: 400, statusLabel: 'Checking train list' }
     );
@@ -553,7 +553,7 @@ class pdftoolDirectBookingJS {
 
     const res = await this.requestWithRetry(
       path,
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/booking/train-list' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
       {
         maxRetries: 100,
         delayMs: 300,
@@ -624,7 +624,7 @@ class pdftoolDirectBookingJS {
       {
         method: 'POST',
         body,
-        referer: 'https://www.pdftool.co.in/nget/booking/train-list',
+        referer: 'https://www.irctc.co.in/nget/booking/train-list',
       },
       { maxRetries: 100, delayMs: 300, statusLabel: 'Checking boarding' }
     );
@@ -789,7 +789,7 @@ class pdftoolDirectBookingJS {
       {
         method: 'POST',
         body,
-        referer: 'https://www.pdftool.co.in/nget/booking/reviewBooking',
+        referer: 'https://www.irctc.co.in/nget/booking/reviewBooking',
       },
       {
         maxRetries: 100,
@@ -830,7 +830,7 @@ class pdftoolDirectBookingJS {
       {
         method: 'POST',
         body,
-        referer: 'https://www.pdftool.co.in/nget/payment/bkgPaymentOptions',
+        referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions',
       },
       { maxRetries: 100, delayMs: 5000 }
     );
