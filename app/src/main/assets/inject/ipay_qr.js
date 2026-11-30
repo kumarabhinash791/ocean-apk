@@ -51,13 +51,13 @@ class IpayQRHandlerJS {
     payload.append(txnKey, `${Date.now()}${this.TOK.csrf || ''}`);
 
     this.gatewayEntryTime = Date.now();
-    const resp = await fetch('https://www.wps.pdftool.co.in/eticketing/PaymentRedirect', {
+    const resp = await fetch('https://www.wps.irctc.co.in/eticketing/PaymentRedirect', {
       method: 'POST',
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'content-type': 'application/x-www-form-urlencoded',
-        origin: 'https://www.pdftool.co.in',
-        referer: 'https://www.pdftool.co.in/',
+        origin: 'https://www.irctc.co.in',
+        referer: 'https://www.irctc.co.in/',
         'user-agent': navigator.userAgent,
       },
       body: payload.toString(),
@@ -73,13 +73,13 @@ class IpayQRHandlerJS {
 
     const reqBody = new URLSearchParams();
     reqBody.append('encdata', encdata);
-    const r2 = await fetch('https://www.pdftoolipay.com/pgui/jsp/pdftoolRequestAction', {
+    const r2 = await fetch('https://www.irctcipay.com/pgui/jsp/irctcRequestAction', {
       method: 'POST',
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'content-type': 'application/x-www-form-urlencoded',
-        origin: 'https://www.wps.pdftool.co.in',
-        referer: 'https://www.wps.pdftool.co.in/',
+        origin: 'https://www.wps.irctc.co.in',
+        referer: 'https://www.wps.irctc.co.in/',
         'user-agent': navigator.userAgent,
       },
       body: reqBody.toString(),
@@ -102,11 +102,11 @@ class IpayQRHandlerJS {
     fd.append('currencyCode', '356');
     fd.append('IsQr', 'Y');
 
-    const qrResp = await fetch('https://www.pdftoolipay.com/pgui/jsp/payUpi', {
+    const qrResp = await fetch('https://www.irctcipay.com/pgui/jsp/payUpi', {
       method: 'POST',
       headers: {
-        Origin: 'https://www.pdftoolipay.com',
-        Referer: 'https://www.pdftoolipay.com/pgui/jsp/surchargePaymentPage.jsp',
+        Origin: 'https://www.irctcipay.com',
+        Referer: 'https://www.irctcipay.com/pgui/jsp/surchargePaymentPage.jsp',
         'User-Agent': navigator.userAgent,
       },
       body: fd,
