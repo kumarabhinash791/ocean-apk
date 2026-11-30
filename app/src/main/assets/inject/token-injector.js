@@ -71,9 +71,9 @@
   };
   const isIR = (U) =>
     !!U &&
-    (U.hostname === 'www.pdftool.co.in' ||
-      U.hostname.endsWith('.pdftool.co.in') ||
-      U.hostname === 'pdftool.co.in');
+    (U.hostname === 'www.irctc.co.in' ||
+      U.hostname.endsWith('.irctc.co.in') ||
+      U.hostname === 'irctc.co.in');
   const isWebToken = (U) => isIR(U) && U.pathname.includes('/authprovider/webtoken');
   const isMapps = (U) => isIR(U) && U.pathname.includes('/eticketing/protected/mapps1/');
 
