@@ -37,13 +37,13 @@ class PhonePeQRHandlerJS {
 
     this.gatewayEntryTime = Date.now();
     this.log('WPS: PaymentRedirect...');
-    const resp = await fetch('https://www.wps.pdftool.co.in/eticketing/PaymentRedirect', {
+    const resp = await fetch('https://www.wps.irctc.co.in/eticketing/PaymentRedirect', {
       method: 'POST',
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'content-type': 'application/x-www-form-urlencoded',
-        origin: 'https://www.pdftool.co.in',
-        referer: 'https://www.pdftool.co.in/',
+        origin: 'https://www.irctc.co.in',
+        referer: 'https://www.irctc.co.in/',
         'user-agent': navigator.userAgent,
       },
       body: payload.toString(),
@@ -63,8 +63,8 @@ class PhonePeQRHandlerJS {
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'content-type': 'application/x-www-form-urlencoded',
-        origin: 'https://www.wps.pdftool.co.in',
-        referer: 'https://www.wps.pdftool.co.in/',
+        origin: 'https://www.wps.irctc.co.in',
+        referer: 'https://www.wps.irctc.co.in/',
         'user-agent': navigator.userAgent,
       },
       body: body.toString(),
