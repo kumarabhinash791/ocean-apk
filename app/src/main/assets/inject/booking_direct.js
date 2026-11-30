@@ -11,7 +11,15 @@ class irctcDirectBookingJS {
   log(msg) {
     const line = String(msg);
     console.log(`[${this.port}] [irctc-Direct] ${line}`);
-    if (this.onLog) this.onLog(line);
+    if (this.onLog) {
+      this.onLog(line);
+      return;
+    }
+    try {
+      if (typeof window.__oceanPushPanelStatus === 'function') {
+        window.__oceanPushPanelStatus(line);
+      }
+    } catch (_) {}
   }
 
   genClientTxnId(len = 8) {
@@ -23,6 +31,162 @@ class irctcDirectBookingJS {
       out += chars[bytes[i] % chars.length];
     }
     return out;
+  }
+
+  seatsFromAvailStatus(statusStr) {
+    const raw = String(statusStr || '').trim();
+    const m = raw.match(/AVAILABLE[-\s]*(\d+)/i);
+    if (!m) return 0;
+    const n = parseInt(m[1], 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  parseAvailKind(statusStr) {
+    const raw = String(statusStr || '').trim();
+    const s = raw.toUpperCase().replace(/\s+/g, ' ');
+    if (!s) return { kind: 'unknown', raw };
+    if (s.includes('#')) return { kind: 'closed', raw };
+    if (/^AVAILABLE/i.test(s)) return { kind: 'available', raw };
+    if (/\bRAC\b/.test(s)) return { kind: 'rac', raw };
+    if (/\bWL\b/.test(s) || /WAITLIST|GNWL|TQWL|PQWL|RLWL|CKWL/.test(s)) {
+      return { kind: 'wl', raw };
+    }
+    if (/NOT AVAILABLE|REGRET|TRAIN DEPARTED|CANCELLED|NOT AVL/.test(s)) {
+      return { kind: 'unavailable', raw };
+    }
+    return { kind: 'unknown', raw };
+  }
+
+  seatStopPanelStatus(statusStr, errorMessage) {
+    const err = String(errorMessage || '').trim();
+    if (err) {
+      if (/no seats?\s*available/i.test(err)) return 'No seats available';
+      if (/not available|not avl/i.test(err)) return 'NOT AVAILABLE';
+      if (/regret/i.test(err)) return 'REGRET';
+      if (/train departed/i.test(err)) return 'TRAIN DEPARTED';
+      if (/cancelled/i.test(err)) return 'CANCELLED';
+    }
+    const st = String(statusStr || '').trim();
+    if (!st) return null;
+    const p = this.parseAvailKind(st);
+    if (p.kind === 'closed') return 'Seat not open';
+    if (p.kind === 'unavailable') {
+      if (/REGRET/i.test(p.raw)) return 'REGRET';
+      if (/TRAIN DEPARTED/i.test(p.raw)) return 'TRAIN DEPARTED';
+      if (/CANCELLED/i.test(p.raw)) return 'CANCELLED';
+      if (/NOT AVAILABLE|NOT AVL/i.test(p.raw)) return 'NOT AVAILABLE';
+      return String(p.raw || 'NOT AVAILABLE').slice(0, 40);
+    }
+    return null;
+  }
+
+  checkProceedAfterAllLap(avlStatus, bookOnlyIfCnf = true) {
+    const p = this.parseAvailKind(avlStatus);
+    const cnfOnly = bookOnlyIfCnf !== false;
+    if (p.kind === 'available') return { ok: true, panelStatus: null, kind: p.kind };
+    if (p.kind === 'rac') {
+      if (cnfOnly) {
+        return {
+          ok: false,
+          kind: p.kind,
+          panelStatus: 'RAC · No seat available',
+          error: 'RAC · No seat available',
+        };
+      }
+      return { ok: true, kind: p.kind, panelStatus: 'RAC · Proceeding booking', proceedAs: 'rac' };
+    }
+    if (p.kind === 'wl') {
+      if (cnfOnly) {
+        return {
+          ok: false,
+          kind: p.kind,
+          panelStatus: 'WL · No seat available',
+          error: 'WL · No seat available',
+        };
+      }
+      return { ok: true, kind: p.kind, panelStatus: 'WL · Proceeding booking', proceedAs: 'wl' };
+    }
+    if (p.kind === 'closed') {
+      return {
+        ok: false,
+        kind: p.kind,
+        panelStatus: 'Seat not open',
+        error: 'Seat not open',
+      };
+    }
+    const msg = this.seatStopPanelStatus(avlStatus) || 'NOT AVAILABLE';
+    return {
+      ok: false,
+      kind: 'unavailable',
+      panelStatus: msg,
+      error: msg,
+    };
+  }
+
+  pickCollectibleAmount(...candidates) {
+    for (const v of candidates) {
+      if (v == null || v === '') continue;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return 0;
+  }
+
+  pushPanelAvailFromStatus(statusStr, amount) {
+    const p = this.parseAvailKind(statusStr);
+    const a = Number(amount);
+    let amtTxt = 0;
+    if (Number.isFinite(a) && a > 0) {
+      amtTxt = Number.isInteger(a) ? a : Math.round(a * 10) / 10;
+    }
+    let label = 'Available';
+    let seats = 0;
+    if (p.kind === 'available') {
+      seats = this.seatsFromAvailStatus(statusStr);
+    } else if (p.kind === 'rac') {
+      label = 'RAC';
+      const m = String(statusStr).match(/RAC\s*(\d+)/i);
+      seats = m ? parseInt(m[1], 10) : 0;
+    } else if (p.kind === 'wl') {
+      label = 'WL';
+      const m = String(statusStr).match(/(?:GNWL|TQWL|PQWL|RLWL|CKWL|WL)\s*(\d+)/i);
+      seats = m ? parseInt(m[1], 10) : 0;
+    }
+    this.log(`${label}-${seats}|${amtTxt}`);
+  }
+
+  metricsFromAvlFareResponse(data) {
+    const root = data || {};
+    const day0 = (root.avlDayList && root.avlDayList[0]) || {};
+    const seats = this.seatsFromAvailStatus(day0.availablityStatus);
+    const amount = this.pickCollectibleAmount(
+      root.totalCollectibleAmount,
+      root.totalFare,
+      root.totalFareAmount,
+      day0.totalCollectibleAmount,
+      day0.totalFare,
+      day0.fare
+    );
+    return { seats, amount };
+  }
+
+  metricsFromLapResponse(data) {
+    const root = data || {};
+    const dto0 = (root.avlFareResponseDTO && root.avlFareResponseDTO[0]) || {};
+    const day0 = (dto0.avlDayList && dto0.avlDayList[0]) || {};
+    const seats = this.seatsFromAvailStatus(
+      day0.availablityStatus || dto0.availabilityStatus || root.availabilityStatus
+    );
+    const amount = this.pickCollectibleAmount(
+      root.totalCollectibleAmount,
+      dto0.totalCollectibleAmount,
+      dto0.totalFare,
+      dto0.totalCollectibleAmt,
+      day0.totalCollectibleAmount,
+      day0.totalFare,
+      day0.fare
+    );
+    return { seats, amount };
   }
 
   makeHeaders(referer, csrf) {
@@ -43,6 +207,74 @@ class irctcDirectBookingJS {
     };
   }
 
+  isClientIpBlock(status, text) {
+    if (Number(status) !== 510) return false;
+    const body = String(text || '');
+    return /Unable to Process Request/i.test(body) || /Client IP\s*:/i.test(body);
+  }
+
+  isAkamaiBlock(status, text) {
+    if (this.isClientIpBlock(status, text)) return false;
+    const body = String(text || '');
+    const low = body.toLowerCase();
+    return (
+      status === 510 ||
+      status === 503 ||
+      status === 403 ||
+      body.includes('Akamai HTML Blocked') ||
+      body.includes('We are experiencing High Load - Please retry') ||
+      body.includes('An error occurred while processing your request') ||
+      low.includes('high load') ||
+      low.includes('please retry') ||
+      low.includes('too many requests') ||
+      (low.includes('<html') &&
+        (low.includes('reference #') || low.includes('access denied') || low.includes('blocked')))
+    );
+  }
+
+  isInvalidAccessToken(status, data, text) {
+    const body = String(text || '');
+    const err = String(
+      (data && (data.error || data.error_description || data.errorMessage || data.message)) || ''
+    );
+    const blob = `${err}\n${body}`.toLowerCase();
+    const hit =
+      blob.includes('invalid_token') ||
+      blob.includes('invalid access token') ||
+      (Number(status) === 401 && blob.includes('access token'));
+    if (!hit) return null;
+    const desc = String(
+      (data && (data.error_description || data.errorMessage || data.error)) ||
+        'Invalid access token'
+    ).trim();
+    return desc.length > 120 ? `${desc.slice(0, 117)}…` : desc || 'Invalid access token';
+  }
+
+  stopOnInvalidToken(res) {
+    const msg = this.isInvalidAccessToken(res && res.status, res && res.data, res && res.text);
+    if (!msg) return false;
+    this.log(`TOKEN EXPIRED · ${msg}`);
+    const err = new Error(`TOKEN EXPIRED · ${msg}`);
+    err.code = 'INVALID_TOKEN';
+    err.fatal = true;
+    throw err;
+  }
+
+  isAllLapIncomplete(res) {
+    if (!res) return true;
+    if (this.isInvalidAccessToken(res.status, res.data, res.text)) return false;
+    if (this.isClientIpBlock(res.status, res.text)) return true;
+    if (this.isAkamaiBlock(res.status, res.text)) return true;
+    const dto0 = res && res.data && res.data.avlFareResponseDTO && res.data.avlFareResponseDTO[0];
+    if (!dto0) return true;
+    if (res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion) {
+      return false;
+    }
+    const st = dto0.avlDayList && dto0.avlDayList[0] && dto0.avlDayList[0].availablityStatus;
+    if (!st) return true;
+    return false;
+  }
+
   async request(path, { method = 'GET', body = null, referer = null } = {}) {
     const url = path.startsWith('http') ? path : `${this.BASE}${path}`;
     const headers = this.makeHeaders(referer, this.TOK.csrf);
@@ -56,9 +288,7 @@ class irctcDirectBookingJS {
     });
 
     const newCsrf =
-      resp.headers.get('csrf-token') ||
-      resp.headers.get('spa-csrf-token') ||
-      '';
+      resp.headers.get('csrf-token') || resp.headers.get('spa-csrf-token') || '';
     if (newCsrf) this.TOK.csrf = newCsrf;
 
     const text = await resp.text();
@@ -75,18 +305,110 @@ class irctcDirectBookingJS {
     };
   }
 
-  async requestWithRetry(path, opts = {}, { maxRetries = 20, delayMs = 400, statusLabel = null } = {}) {
+  async requestWithRetry(
+    path,
+    opts = {},
+    {
+      maxRetries = 100,
+      delayMs = 350,
+      longDelay = false,
+      acceptStatus = null,
+      extraRetry = null,
+      statusLabel = null,
+    } = {}
+  ) {
     let res = null;
+    let clientIpFails = 0;
     if (statusLabel) this.log(statusLabel);
-    for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+
+    for (let i = 0; i < maxRetries; i += 1) {
       res = await this.request(path, opts);
-      if (res.status === 200) return res;
-      if (statusLabel) this.log(`${statusLabel} (${attempt})`);
-      if (attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, delayMs));
+      this.stopOnInvalidToken(res);
+
+      const clientIp = this.isClientIpBlock(res.status, res.text);
+      const blocked = this.isAkamaiBlock(res.status, res.text);
+      const ok = res.status === 200 && !blocked && !clientIp;
+      const accept = acceptStatus && acceptStatus(res);
+      const needExtra = extraRetry && extraRetry(res);
+
+      if ((ok && !needExtra) || accept) return res;
+
+      if (clientIp) {
+        clientIpFails += 1;
+        if (statusLabel) this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
+        if (clientIpFails >= 3) {
+          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
+          err.panelStatus = `${statusLabel || 'Request'} (${clientIpFails}) (510/Client IP)`;
+          err.code = 'CLIENT_IP_510';
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 10000));
+        continue;
+      }
+
+      const why = blocked ? ' (Akamai/high-load)' : needExtra ? ' (seat not open)' : '';
+      if (statusLabel) {
+        this.log(`${statusLabel} (${i + 1})${why}`);
+      }
+      if (i < maxRetries - 1) {
+        const wait = longDelay
+          ? Math.floor(Math.random() * (3000 - 1000 + 1)) + 1000
+          : delayMs;
+        await new Promise((r) => setTimeout(r, wait));
       }
     }
     return res;
+  }
+
+  async requestAllLapWithPolicy(load) {
+    const path = '/eticketing/protected/mapps1/allLapAvlFareEnq/Y';
+    const opts = {
+      method: 'POST',
+      body: load,
+      referer: 'https://www.irctc.co.in/nget/booking/psgninput',
+    };
+    const statusLabel = 'Passenger Submit';
+    const maxHighLoad = 100;
+    let clientIpFails = 0;
+    let highLoadAttempt = 0;
+    let res = null;
+
+    this.log(statusLabel);
+
+    while (true) {
+      res = await this.request(path, opts);
+      this.stopOnInvalidToken(res);
+
+      if (this.isClientIpBlock(res.status, res.text)) {
+        clientIpFails += 1;
+        this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
+        if (clientIpFails >= 3) {
+          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
+          err.panelStatus = `${statusLabel} (${clientIpFails}) (510/Client IP)`;
+          err.code = 'CLIENT_IP_510';
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 10000));
+        continue;
+      }
+
+      const blocked = this.isAkamaiBlock(res.status, res.text);
+      const incomplete = this.isAllLapIncomplete(res);
+      const ok = res.status === 200 && !blocked && !incomplete;
+
+      if (ok || (res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)) {
+        return res;
+      }
+
+      highLoadAttempt += 1;
+      const why = blocked ? ' (Akamai/high-load)' : ' (seat not open)';
+      this.log(`${statusLabel} (${highLoadAttempt})${why}`);
+      if (highLoadAttempt >= maxHighLoad) {
+        return res;
+      }
+      const wait = Math.floor(Math.random() * (3000 - 1000 + 1)) + 1000;
+      await new Promise((r) => setTimeout(r, wait));
+    }
   }
 
   mapPassenger(p, index) {
@@ -109,11 +431,19 @@ class irctcDirectBookingJS {
 
   async ensureFreshTokens() {
     this.log('Refreshing session (validateUser)...');
-    const res = await this.request('/eticketing/protected/mapps1/validateUser?source=3', {
-      method: 'GET',
-      referer: 'https://www.irctc.co.in/nget/train-search',
-    });
-    this.log('Session check status: ' + res.status);
+    const path = '/eticketing/protected/mapps1/validateUser?source=3';
+    const referer = 'https://www.irctc.co.in/nget/train-search';
+
+    let r = await this.request(path, { method: 'GET', referer });
+    this.stopOnInvalidToken(r);
+    if (r.status === 401) {
+      r = await this.request(path, { method: 'GET', referer });
+      this.stopOnInvalidToken(r);
+      if (r.status === 200 && r.csrf) {
+        await this.request(path, { method: 'GET', referer });
+      }
+    }
+    this.log('Session check status: ' + r.status);
     return this.TOK;
   }
 
@@ -136,7 +466,7 @@ class irctcDirectBookingJS {
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/altAvlEnq/TC',
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/train-search' },
-      { maxRetries: 20, delayMs: 400, statusLabel: 'Checking train list' }
+      { maxRetries: 25, delayMs: 400, statusLabel: 'Checking train list' }
     );
     if (!res || res.status >= 400) throw new Error('Train list failed');
     this.log('altAvlEnq OK');
@@ -144,6 +474,24 @@ class irctcDirectBookingJS {
   }
 
   async fetchAvailabilityFare(details) {
+    const q = String(details.quota || '').toUpperCase().trim();
+    const c = String(details.cls || '').toUpperCase().trim();
+    let targetH = 0;
+    if (q === 'GN') targetH = 7;
+    else if (q === 'TQ' || q === 'PT') {
+      targetH = ['1A', '2A', '3A', '3E', 'CC', 'EC'].includes(c) ? 9 : 10;
+    }
+
+    if (targetH > 0) {
+      const target = new Date();
+      target.setHours(targetH, 59, 59, 0);
+      while (Date.now() < target.getTime()) {
+        const leftSec = Math.ceil((target.getTime() - Date.now()) / 1000);
+        this.log(`Waiting for ${q} booking... ${leftSec}s`);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+
     const path = `/eticketing/protected/mapps1/avlFarenquiry/${details.trainNo}/${details.date}/${details.from}/${details.to}/${details.cls}/${details.quota}/N`;
     const body = {
       paymentFlag: 'N',
@@ -160,12 +508,38 @@ class irctcDirectBookingJS {
       isLogedinReq: true,
       moreThanOneDay: true,
     };
+
     const res = await this.requestWithRetry(
       path,
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
-      { maxRetries: 40, delayMs: 350, statusLabel: 'Checking availability' }
+      {
+        maxRetries: 100,
+        delayMs: 350,
+        statusLabel: 'Checking availability',
+        extraRetry: (o) => {
+          const st =
+            o && o.data && o.data.avlDayList && o.data.avlDayList[0] && o.data.avlDayList[0].availablityStatus;
+          return String(st || '').includes('#');
+        },
+      }
     );
     if (!res || res.status >= 400) throw new Error('Availability check failed');
+
+    const avlSt =
+      (res.data && res.data.avlDayList && res.data.avlDayList[0] && res.data.avlDayList[0].availablityStatus) ||
+      '';
+    const avlStop = this.checkProceedAfterAllLap(avlSt, details.bookOnlyIfCnf !== false);
+    if (!avlStop.ok) {
+      const msg = avlStop.panelStatus || 'NOT AVAILABLE';
+      this.log(msg);
+      const err = new Error(msg);
+      err.code = 'NO_SEAT';
+      err.panelStatus = msg;
+      throw err;
+    }
+
+    const avlMetrics = this.metricsFromAvlFareResponse(res.data);
+    this.pushPanelAvailFromStatus(avlSt, avlMetrics.amount);
     this.log('avlFarenquiry OK');
     return res;
   }
@@ -194,7 +568,7 @@ class irctcDirectBookingJS {
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/boardingStationEnq',
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
-      { maxRetries: 40, delayMs: 350, statusLabel: 'Checking boarding' }
+      { maxRetries: 60, delayMs: 350, statusLabel: 'Checking boarding' }
     );
     if (!res || res.status >= 400) throw new Error('Boarding enquiry failed');
     this.log('boardingStationEnq OK');
@@ -214,6 +588,7 @@ class irctcDirectBookingJS {
       Array.isArray(details.passengers) && details.passengers.length
         ? details.passengers.slice(0, 6)
         : [details.passenger];
+    const cnfOnly = details.bookOnlyIfCnf !== false;
 
     const lap = {
       trainNo: String(details.trainNo),
@@ -229,7 +604,7 @@ class irctcDirectBookingJS {
       warrentType: 0,
       coachPreferred: false,
       autoUpgradation: false,
-      bookOnlyIfCnf: details.bookOnlyIfCnf !== false,
+      bookOnlyIfCnf: cnfOnly,
       addMealInput: null,
       concessionBooking: false,
       passengerList: passengers.map((p, i) => this.mapPassenger(p, i)),
@@ -254,33 +629,76 @@ class irctcDirectBookingJS {
       mobileNumber: details.mobile,
       ticketType: 'E',
       captcha: '',
-      bookOnlyIfCnf: details.bookOnlyIfCnf !== false,
+      bookOnlyIfCnf: cnfOnly,
       lapAvlRequestDTO: [lap],
     };
 
-    const res = await this.requestWithRetry(
-      '/eticketing/protected/mapps1/allLapAvlFareEnq/Y',
-      { method: 'POST', body: payload, referer: 'https://www.irctc.co.in/nget/booking/psgninput' },
-      { maxRetries: 40, delayMs: 500, statusLabel: 'Passenger Submit' }
-    );
-    if (!res || res.status >= 400) throw new Error('allLapAvlFareEnq failed');
-    this.log('allLapAvlFareEnq OK');
-    return { ...res, usedClientTxnId: cid };
+    const res = await this.requestAllLapWithPolicy(payload);
+
+    if (this.isAllLapIncomplete(res) && !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)) {
+      throw new Error('allLap incomplete / high-load');
+    }
+
+    const cap = res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion;
+    const dto0 = res && res.data && res.data.avlFareResponseDTO && res.data.avlFareResponseDTO[0];
+    const avlStatus =
+      (dto0 && dto0.avlDayList && dto0.avlDayList[0] && dto0.avlDayList[0].availablityStatus) || '';
+    const hasBanks = Array.isArray(res && res.data && res.data.bankDetailDTO) && res.data.bankDetailDTO.length > 0;
+    const captchaRequired = Boolean(cap);
+    const proceed = this.checkProceedAfterAllLap(avlStatus, cnfOnly);
+    const noCaptchaPath = !captchaRequired && hasBanks && proceed.ok;
+
+    this.log(`allLap done | avl=${avlStatus} | captcha=${captchaRequired ? 'yes' : 'no'}`);
+    const lapMetrics = this.metricsFromLapResponse(res.data);
+    if (proceed.ok && (lapMetrics.amount > 0 || avlStatus)) {
+      this.pushPanelAvailFromStatus(avlStatus, lapMetrics.amount);
+    }
+    if (!proceed.ok) {
+      const msg = proceed.panelStatus || 'NOT AVAILABLE';
+      this.log(msg);
+      const err = new Error(msg);
+      err.code = 'NO_SEAT';
+      err.panelStatus = msg;
+      throw err;
+    }
+
+    return {
+      ...res,
+      usedClientTxnId: cid,
+      captchaBase64: cap,
+      captchaRequired,
+      noCaptchaPath,
+      availabilityStatus: avlStatus,
+      proceedCheck: proceed,
+      bookOnlyIfCnf: cnfOnly,
+    };
   }
 
   async addonServices({ captcha, clientTxnId, paymentType }) {
     const body = {
-      captchaAns: captcha || null,
+      captchaAns: captcha === null || captcha === undefined || String(captcha).trim() === '' ? null : String(captcha).trim(),
       captchaType: 'BOOKINGWS',
       clientTxnId,
       paymentType: paymentType || 2,
       addonLapServices: [{ travelInsuranceOpted: true }],
     };
-    return this.requestWithRetry(
+    const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/addonServices',
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/reviewBooking' },
-      { maxRetries: 30, delayMs: 400, statusLabel: 'Addon services' }
+      { maxRetries: 60, delayMs: 350, statusLabel: 'Addon services', acceptStatus: (r) => r.status === 400 }
     );
+    const errMsg = String((res && res.data && (res.data.errorMessage || res.data.errorMsg)) || '').trim();
+    if (errMsg) {
+      const seatMsg = this.seatStopPanelStatus('', errMsg);
+      if (seatMsg) {
+        this.log(seatMsg);
+        const err = new Error(seatMsg);
+        err.code = 'NO_SEAT';
+        err.panelStatus = seatMsg;
+        throw err;
+      }
+    }
+    return res;
   }
 
   async bookingInitPayment({ clientTxnId, amount, bankId = '116', txnType = 1, paramList = [] }) {
@@ -297,9 +715,11 @@ class irctcDirectBookingJS {
     const res = await this.requestWithRetry(
       path,
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions' },
-      { maxRetries: 30, delayMs: 800, statusLabel: 'Init payment' }
+      { maxRetries: 60, delayMs: 1200, statusLabel: 'Init payment' }
     );
-    if (!res || res.status !== 200) throw new Error('bookingInitPayment failed');
+    if (!res || res.status !== 200 || this.isAkamaiBlock(res.status, res.text)) {
+      throw new Error('bookingInitPayment failed');
+    }
     this.log('bookingInitPayment OK');
     return res;
   }
