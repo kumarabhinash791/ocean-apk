@@ -1,7 +1,7 @@
-class pdftoolDirectBookingJS {
+class irctcDirectBookingJS {
   constructor(TOK, onLog) {
     this.TOK = TOK || {};
-    this.BASE = 'https://www.pdftool.co.in';
+    this.BASE = 'https://www.irctc.co.in';
     this.port = 'JS-Direct';
     this.onLog = typeof onLog === 'function' ? onLog : null;
     this.lastClientTxnId = null;
@@ -10,7 +10,7 @@ class pdftoolDirectBookingJS {
 
   log(msg) {
     const line = String(msg);
-    console.log(`[${this.port}] [pdftool-Direct] ${line}`);
+    console.log(`[${this.port}] [irctc-Direct] ${line}`);
     if (this.onLog) this.onLog(line);
   }
 
@@ -36,8 +36,8 @@ class pdftoolDirectBookingJS {
       bmiyek: this.TOK.refresh_token || '',
       greq: this.TOK.greq || '',
       bmirak: 'webbm',
-      origin: 'https://www.pdftool.co.in',
-      referer: referer || 'https://www.pdftool.co.in/nget/train-search',
+      origin: 'https://www.irctc.co.in',
+      referer: referer || 'https://www.irctc.co.in/nget/train-search',
       'user-agent': navigator.userAgent,
       ...(tokenCsrf ? { 'spa-csrf-token': String(tokenCsrf) } : {}),
     };
@@ -111,7 +111,7 @@ class pdftoolDirectBookingJS {
     this.log('Refreshing session (validateUser)...');
     const res = await this.request('/eticketing/protected/mapps1/validateUser?source=3', {
       method: 'GET',
-      referer: 'https://www.pdftool.co.in/nget/train-search',
+      referer: 'https://www.irctc.co.in/nget/train-search',
     });
     this.log('Session check status: ' + res.status);
     return this.TOK;
@@ -135,7 +135,7 @@ class pdftoolDirectBookingJS {
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/altAvlEnq/TC',
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/train-search' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/train-search' },
       { maxRetries: 20, delayMs: 400, statusLabel: 'Checking train list' }
     );
     if (!res || res.status >= 400) throw new Error('Train list failed');
@@ -162,7 +162,7 @@ class pdftoolDirectBookingJS {
     };
     const res = await this.requestWithRetry(
       path,
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/booking/train-list' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
       { maxRetries: 40, delayMs: 350, statusLabel: 'Checking availability' }
     );
     if (!res || res.status >= 400) throw new Error('Availability check failed');
@@ -193,7 +193,7 @@ class pdftoolDirectBookingJS {
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/boardingStationEnq',
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/booking/train-list' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
       { maxRetries: 40, delayMs: 350, statusLabel: 'Checking boarding' }
     );
     if (!res || res.status >= 400) throw new Error('Boarding enquiry failed');
@@ -260,7 +260,7 @@ class pdftoolDirectBookingJS {
 
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/allLapAvlFareEnq/Y',
-      { method: 'POST', body: payload, referer: 'https://www.pdftool.co.in/nget/booking/psgninput' },
+      { method: 'POST', body: payload, referer: 'https://www.irctc.co.in/nget/booking/psgninput' },
       { maxRetries: 40, delayMs: 500, statusLabel: 'Passenger Submit' }
     );
     if (!res || res.status >= 400) throw new Error('allLapAvlFareEnq failed');
@@ -278,7 +278,7 @@ class pdftoolDirectBookingJS {
     };
     return this.requestWithRetry(
       '/eticketing/protected/mapps1/addonServices',
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/booking/reviewBooking' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/reviewBooking' },
       { maxRetries: 30, delayMs: 400, statusLabel: 'Addon services' }
     );
   }
@@ -296,7 +296,7 @@ class pdftoolDirectBookingJS {
     const path = `/eticketing/protected/mapps1/bookingInitPayment/${clientTxnId}?insurenceApplicable=`;
     const res = await this.requestWithRetry(
       path,
-      { method: 'POST', body, referer: 'https://www.pdftool.co.in/nget/payment/bkgPaymentOptions' },
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions' },
       { maxRetries: 30, delayMs: 800, statusLabel: 'Init payment' }
     );
     if (!res || res.status !== 200) throw new Error('bookingInitPayment failed');
