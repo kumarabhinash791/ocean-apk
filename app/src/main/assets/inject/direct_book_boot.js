@@ -142,7 +142,7 @@
   function buildAllDetails(store) {
     const j = store.journey_details || {};
     const op = store.other_preferences || {};
-    const cred = store.pdftool_credentials || {};
+    const cred = store.irctc_credentials || {};
     const passengers = Array.isArray(store.passenger_details) ? store.passenger_details : [];
     const list = passengers
       .filter((p) => p && p.name && p.age && p.gender)
@@ -169,7 +169,7 @@
     if (!tn) throw new Error('Train number missing');
     if (!cls || cls === 'ALL') throw new Error('Class select karo (All Classes nahi)');
     if (!date || date.length !== 8) throw new Error('Journey date missing');
-    if (!wsUser) throw new Error('pdftool username missing');
+    if (!wsUser) throw new Error('irctc username missing');
     if (!mobile) throw new Error('Mobile number missing (Contact)');
 
     const fl = store.fare_limit || {};
@@ -185,7 +185,7 @@
     const isEwallet =
       payKey.includes('IRCWA') ||
       payKey.includes('EWALLET') ||
-      payKey.includes('pdftool-EWALLET');
+      payKey.includes('irctc-EWALLET');
 
     return {
       from,
@@ -212,12 +212,12 @@
     if (
       key.includes('IRCWA') ||
       key.includes('EWALLET') ||
-      key.includes('pdftool-EWALLET')
+      key.includes('irctc-EWALLET')
     ) {
       return {
         bankId: '1000',
         mode: 'ewallet',
-        label: 'pdftool eWallet',
+        label: 'irctc eWallet',
         txnType: 7,
         paramList: [{ key: 'TXN_PASSWORD', value: '' }],
         paymentType: 3,
@@ -308,11 +308,11 @@
 
   async function runDirectBookingPipeline(TOK, allDetails, captchaCreds) {
     if (!TOK || !TOK.access_token) throw new Error('access_token missing');
-    if (typeof pdftoolDirectBookingJS === 'undefined') {
+    if (typeof irctcDirectBookingJS === 'undefined') {
       throw new Error('booking_direct.js missing');
     }
 
-    const api = new pdftoolDirectBookingJS(TOK, log);
+    const api = new irctcDirectBookingJS(TOK, log);
     let clientTxnId = null;
     let responseData = null;
 
