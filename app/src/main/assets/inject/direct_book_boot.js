@@ -19,6 +19,8 @@
         window.__oceanPushPanelStatus(line);
         return;
       }
+    } catch (_) {}
+    try {
       const rt =
         (window.__ocRt && window.__ocRt.runtime) ||
         (typeof chrome !== 'undefined' && chrome && chrome.runtime);
@@ -35,13 +37,16 @@
     } catch (_) {}
   }
 
-  function markSeatStop(statusMsg) {
-    const msg = String(statusMsg || '').trim();
-    if (!msg) return;
+  function markReasonStop(reasonMsg) {
+    const msg = String(reasonMsg || 'Process stopped').trim();
     try {
       window.__OCEAN_DIRECT_SEAT_STOP__ = msg;
     } catch (_) {}
     log(msg);
+  }
+
+  function markSeatStop(statusMsg) {
+    markReasonStop(statusMsg);
   }
 
   function seatStopFromMessage(errOrMsg) {
@@ -79,7 +84,7 @@
         lastShown = left;
       }
       if (left <= 0) break;
-      await sleep(1);
+      await sleep(50);
     }
   }
 
@@ -137,25 +142,6 @@
     return false;
   }
 
-  function isLoggedInUi() {
-    const hasLogout = Array.from(
-      document.querySelectorAll(
-        'a.search_btn.loginText, a.loginText, a.search_btn, app-header a, .h_head1 a, label b'
-      )
-    ).some((el) => {
-      const t = ((el.innerText || el.textContent || '') + '').replace(/\s+/g, ' ').trim().toUpperCase();
-      return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\b/.test(t);
-    });
-    if (hasLogout) return true;
-    return [...document.querySelectorAll('label')].some((el) =>
-      /^WELCOME,/i.test(((el.innerText || '') + '').trim())
-    );
-  }
-
-  function isLoggedIn() {
-    return loginGateOk() || isLoggedInUi();
-  }
-
   function buildAllDetails(store) {
     const j = store.journey_details || {};
     const op = store.other_preferences || {};
@@ -174,8 +160,7 @@
 
     const from = stationCode(j.from);
     const to = stationCode(j.destination || j.to);
-    const boardingRaw = j.boarding;
-    const boarding = boardingRaw ? stationCode(boardingRaw) : from;
+    const boarding = j.boarding ? stationCode(j.boarding) : from;
     const tn = trainNo(j['train-no'] || j.trainNo);
     const cls = String(j.class || '').trim().toUpperCase();
     const quota = String(j.quota || 'GN').trim().toUpperCase();
@@ -198,7 +183,6 @@
 
     const travel = store.travel_preferences || {};
     const bookOnlyIfCnf = travel.bookOnlyIfCnf !== false;
-
     const payMethod = String(op.paymentmethod || op.paymentMethod || '').trim();
     const payKey = payMethod.toUpperCase();
     const isEwallet =
@@ -248,6 +232,9 @@
     if (key.includes('PAYTM')) {
       return { bankId: '117', mode: 'paytm', label: 'Paytm QR', txnType: 1, paramList: [] };
     }
+    if (key.includes('IRCUPIQR')) {
+      return { bankId: '113', mode: 'ipay', label: 'iPay QR', txnType: 1, paramList: [] };
+    }
     return { bankId: '116', mode: 'phonepe', label: 'PhonePe QR', txnType: 1, paramList: [] };
   }
 
@@ -267,52 +254,20 @@
     const mode = String(chosen.mode || '');
     if (mode !== 'paytm' && mode !== 'phonepe') return chosen;
 
-    const paytm117 = {
-      bankId: '117',
-      mode: 'paytm',
-      label: 'Paytm QR',
-      txnType: 1,
-      paramList: [],
-    };
-    const paytm78 = {
-      bankId: '78',
-      mode: 'paytm',
-      label: 'Paytm',
-      txnType: 1,
-      paramList: [],
-    };
-    const phonepe116 = {
-      bankId: '116',
-      mode: 'phonepe',
-      label: 'PhonePe QR',
-      txnType: 1,
-      paramList: [],
-    };
+    const paytm117 = { bankId: '117', mode: 'paytm', label: 'Paytm QR', txnType: 1, paramList: [] };
+    const paytm78 = { bankId: '78', mode: 'paytm', label: 'Paytm', txnType: 1, paramList: [] };
+    const phonepe116 = { bankId: '116', mode: 'phonepe', label: 'PhonePe QR', txnType: 1, paramList: [] };
 
     if (mode === 'paytm') {
       if (bankListHasId(bankDetailDTO, '117')) return paytm117;
-      if (bankListHasId(bankDetailDTO, '78')) {
-        log('⚠️ Paytm UPI (117) not in addon list — init bankId 78 (Paytm)');
-        return paytm78;
-      }
-      if (bankListHasId(bankDetailDTO, '116')) {
-        log('⚠️ Paytm 117/78 missing — fallback PhonePe (116)');
-        return phonepe116;
-      }
-      log('⚠️ Paytm/PhonePe banks missing in addon — keeping ' + chosen.label);
+      if (bankListHasId(bankDetailDTO, '78')) return paytm78;
+      if (bankListHasId(bankDetailDTO, '116')) return phonepe116;
       return chosen;
     }
 
     if (bankListHasId(bankDetailDTO, '116')) return phonepe116;
-    if (bankListHasId(bankDetailDTO, '117')) {
-      log('⚠️ PhonePe (116) not in addon list — fallback Paytm UPI (117)');
-      return paytm117;
-    }
-    if (bankListHasId(bankDetailDTO, '78')) {
-      log('⚠️ PhonePe (116) not in addon list — fallback Paytm (78)');
-      return paytm78;
-    }
-    log('⚠️ PhonePe/Paytm banks missing in addon — keeping ' + chosen.label);
+    if (bankListHasId(bankDetailDTO, '117')) return paytm117;
+    if (bankListHasId(bankDetailDTO, '78')) return paytm78;
     return chosen;
   }
 
@@ -322,10 +277,10 @@
     while (Date.now() - start < timeoutMs) {
       const t = readTokens();
       if (t && t.access_token) {
-        log('Tokens OK — starting in-page API (TC → mapps1)…');
+        log('Tokens OK — starting in-page API...');
         return t;
       }
-      tick++;
+      tick += 1;
       if (tick % 5 === 1) {
         log('Waiting tokens… ' + Math.round((Date.now() - start) / 1000) + 's');
       }
@@ -335,10 +290,10 @@
   }
 
   async function solveCaptcha(b64, captchaCreds) {
-    const userId = captchaCreds.userId || '';
-    const apiKey = captchaCreds.apiKey || '';
+    const userId = (captchaCreds && captchaCreds.userId) || '';
+    const apiKey = (captchaCreds && captchaCreds.apiKey) || '';
     if (!userId || !apiKey) {
-      throw new Error('TrueCaptcha missing (save in Tokens tab)');
+      throw new Error('TrueCaptcha missing (save in Tokens)');
     }
     let data = String(b64 || '');
     const comma = data.indexOf(',');
@@ -357,291 +312,202 @@
   async function runDirectBookingPipeline(TOK, allDetails, captchaCreds) {
     if (!TOK || !TOK.access_token) throw new Error('access_token missing');
     if (typeof irctcDirectBookingJS === 'undefined') {
-      throw new Error('booking_direct.js missing — restart Direct run');
+      throw new Error('booking_direct.js missing');
     }
 
-    log('Direct API start (same browser tab, altAvlEnq/TC first)…');
     const api = new irctcDirectBookingJS(TOK, log);
-    let runNote = 'ok';
-    let qrFlowLogLines = [];
     let clientTxnId = null;
     let responseData = null;
 
-    try {
-      let T = await api.ensureFreshTokens();
-      await api.fetchTrainList(allDetails);
-      await api.fetchAvailabilityFare(allDetails);
-      const inj3 = await api.fetchBoardingEnq(allDetails);
+    await api.ensureFreshTokens();
+    await api.fetchTrainList(allDetails);
+    await api.fetchAvailabilityFare(allDetails);
+    const inj3 = await api.fetchBoardingEnq(allDetails);
 
-      const waitTimeStr = ((inj3 && inj3.data && inj3.data.minPsgnInputTime) || '35000').split('#')[0];
-      let waitMs = parseInt(waitTimeStr, 10);
-      if (isNaN(waitMs) || waitMs <= 0) waitMs = 35000;
-      await countdownPassengerSubmit(waitMs);
+    const waitTimeStr = ((inj3 && inj3.data && inj3.data.minPsgnInputTime) || '35000').split('#')[0];
+    let waitMs = parseInt(waitTimeStr, 10);
+    if (isNaN(waitMs) || waitMs <= 0) waitMs = 35000;
+    await countdownPassengerSubmit(waitMs);
 
-      const inj6 = await api.allLapAvlFareEnq(allDetails);
-      const captchaBase64 = inj6 && inj6.captchaBase64;
-      clientTxnId = inj6 && inj6.usedClientTxnId;
-      const lapData = inj6 && inj6.data;
-      const avlStatus =
-        (inj6 && inj6.availabilityStatus) ||
-        (lapData &&
-          lapData.avlFareResponseDTO &&
-          lapData.avlFareResponseDTO[0] &&
-          lapData.avlFareResponseDTO[0].avlDayList &&
-          lapData.avlFareResponseDTO[0].avlDayList[0] &&
-          lapData.avlFareResponseDTO[0].avlDayList[0].availablityStatus) ||
-        '';
+    const inj6 = await api.allLapAvlFareEnq(allDetails);
+    const hasCaptcha = Boolean(
+      inj6 && inj6.data && inj6.data.captchaDto && inj6.data.captchaDto.captchaQuestion
+    );
+    if (typeof api.isAllLapIncomplete === 'function' && api.isAllLapIncomplete(inj6) && !hasCaptcha) {
+      const reason =
+        (inj6 && inj6.data && (inj6.data.errorMessage || inj6.data.errorMsg)) ||
+        (inj6 && inj6.status && inj6.status !== 200
+          ? `allLap HTTP ${inj6.status}`
+          : 'allLap high-load / incomplete');
+      throw new Error(String(reason).trim());
+    }
 
-      const proceed =
-        (inj6 && inj6.proceedCheck) ||
-        api.checkProceedAfterAllLap(avlStatus, allDetails.bookOnlyIfCnf !== false);
-      if (!proceed.ok) {
-        const msg = proceed.panelStatus || seatStopFromMessage(proceed.error) || 'NOT AVAILABLE';
-        markSeatStop(msg);
-        throw new Error(msg);
+    const captchaBase64 = inj6 && inj6.captchaBase64;
+    clientTxnId = inj6 && inj6.usedClientTxnId;
+    const lapData = inj6 && inj6.data;
+    const avlStatus =
+      (inj6 && inj6.availabilityStatus) ||
+      (lapData &&
+        lapData.avlFareResponseDTO &&
+        lapData.avlFareResponseDTO[0] &&
+        lapData.avlFareResponseDTO[0].avlDayList &&
+        lapData.avlFareResponseDTO[0].avlDayList[0] &&
+        lapData.avlFareResponseDTO[0].avlDayList[0].availablityStatus) ||
+      '';
+
+    const proceed =
+      (inj6 && inj6.proceedCheck) ||
+      (typeof api.checkProceedAfterAllLap === 'function'
+        ? api.checkProceedAfterAllLap(avlStatus, allDetails.bookOnlyIfCnf !== false)
+        : { ok: true, panelStatus: null });
+
+    if (!proceed.ok) {
+      const msg = proceed.panelStatus || seatStopFromMessage(proceed.error) || 'NOT AVAILABLE';
+      markReasonStop(msg);
+      throw new Error(msg);
+    }
+    if (proceed.panelStatus) log(proceed.panelStatus);
+    if (!clientTxnId) throw new Error('clientTxnId missing');
+
+    let captchaText = null;
+    if (captchaBase64) {
+      log('[6/8] Captcha solve…');
+      captchaText = await solveCaptcha(captchaBase64, captchaCreds);
+    } else {
+      log('[6/8] No captcha — captchaAns=null');
+    }
+
+    const maxRetries = captchaText ? 5 : 3;
+    let attempt = 0;
+    let isAddonOk = false;
+    const addonDetails = {
+      captcha: captchaText,
+      clientTxnId,
+      paymentType: allDetails.paymentType || 2,
+    };
+
+    while (!isAddonOk && attempt < maxRetries) {
+      attempt += 1;
+      log('[7/8] addonServices attempt ' + attempt);
+      const injAddon = await api.addonServices(addonDetails);
+      responseData = injAddon && injAddon.data;
+      const errorMsg = String((responseData && responseData.errorMessage) || '').toLowerCase();
+      if (errorMsg.includes('invalid captcha')) {
+        const neu = responseData && responseData.captchaDto && responseData.captchaDto.captchaQuestion;
+        if (!neu) throw new Error('No new captcha');
+        addonDetails.captcha = await solveCaptcha(neu, captchaCreds);
+        captchaText = addonDetails.captcha;
+        await sleep(1000);
+        continue;
       }
-      if (proceed.panelStatus) log(proceed.panelStatus);
+      const rawErr = String((responseData && responseData.errorMessage) || '');
+      const seatStop = seatStopFromMessage(rawErr);
+      if (seatStop) {
+        markReasonStop(seatStop);
+        throw new Error(seatStop);
+      }
+      if (responseData && responseData.bankDetailDTO) {
+        isAddonOk = true;
+        break;
+      }
+      throw new Error('addonServices: ' + (rawErr || 'Unknown'));
+    }
+    if (!isAddonOk) throw new Error('addonServices failed');
 
-      if (!clientTxnId) throw new Error('clientTxnId missing');
+    const payAmountNum = Number(responseData.totalCollectibleAmount || 0);
+    const payAmount = String(payAmountNum || 0);
 
-      let captchaText = null;
-      if (captchaBase64) {
-        log('[6/8] Captcha solve…');
-        captchaText = await solveCaptcha(captchaBase64, captchaCreds);
+    const quotaNow = String(allDetails.quota || '').toUpperCase().trim();
+    const maxPt = parseFloat(String(allDetails.fare_limit || '').replace(/,/g, ''));
+    if (quotaNow === 'PT' && Number.isFinite(maxPt) && maxPt > 0 && payAmountNum > maxPt) {
+      log('PT FARE HIGH: ₹' + payAmountNum + ' > ₹' + maxPt);
+      if (typeof window.__oceanWaitPtFareProceed === 'function') {
+        const go = await window.__oceanWaitPtFareProceed({ amount: payAmountNum, maxFare: maxPt });
+        if (!go) throw new Error('PT fare high — stopped');
       } else {
-        log('[6/8] No captcha — captchaAns=null');
+        throw new Error('PT fare high ₹' + payAmountNum + ' > ₹' + maxPt);
       }
+    }
 
-      const maxRetries = captchaText ? 5 : 3;
-      let attempt = 0;
-      let isAddonOk = false;
-      const addonDetails = {
-        captcha: captchaText,
-        clientTxnId: clientTxnId,
-        paymentType: allDetails.paymentType || 2,
-      };
+    const payGate = applyAddonBankFallback(
+      resolveDirectQrPayment(allDetails.paymentmethod),
+      responseData && responseData.bankDetailDTO
+    );
 
-      while (!isAddonOk && attempt < maxRetries) {
-        attempt++;
-        log('[7/8] addonServices attempt ' + attempt);
-        const injAddon = await api.addonServices(addonDetails);
-        responseData = injAddon && injAddon.data;
-        const errorMsg = String((responseData && responseData.errorMessage) || '').toLowerCase();
-        if (errorMsg.includes('invalid captcha')) {
-          const neu = responseData && responseData.captchaDto && responseData.captchaDto.captchaQuestion;
-          if (!neu) throw new Error('No new captcha');
-          addonDetails.captcha = await solveCaptcha(neu, captchaCreds);
-          captchaText = addonDetails.captcha;
-          await sleep(1000);
-          continue;
-        }
-        const rawErr = String((responseData && responseData.errorMessage) || '');
-        const seatStop = seatStopFromMessage(rawErr);
-        if (seatStop) {
-          markSeatStop(seatStop);
-          throw new Error(seatStop);
-        }
-        if (responseData && responseData.bankDetailDTO) {
-          isAddonOk = true;
-          break;
-        }
-        throw new Error('addonServices: ' + (rawErr || 'Unknown'));
-      }
-      if (!isAddonOk) throw new Error('addonServices failed');
+    if (typeof window.__oceanWaitIfSiblingInit === 'function') {
+      const goSib = await window.__oceanWaitIfSiblingInit();
+      if (!goSib) throw new Error('Another pair already proceed');
+    }
 
-      const payAmountNum = Number(responseData.totalCollectibleAmount || 0);
-      const payAmount = String(payAmountNum || 0);
+    const injPayment = await api.bookingInitPayment({
+      clientTxnId,
+      amount: payAmount,
+      bankId: payGate.bankId,
+      txnType: payGate.txnType != null ? payGate.txnType : 1,
+      paramList: payGate.paramList || [],
+    });
+    if (!injPayment || injPayment.status !== 200) throw new Error('Payment init failed');
 
-      const quotaNow = String(allDetails.quota || '').toUpperCase().trim();
-      const maxPt = parseFloat(String(allDetails.fare_limit || '').replace(/,/g, ''));
-      if (quotaNow === 'PT' && Number.isFinite(maxPt) && maxPt > 0 && payAmountNum > maxPt) {
-        log('PT FARE HIGH: addon ₹' + payAmountNum + ' > max ₹' + maxPt);
-        if (typeof window.__oceanPushPanelStatus === 'function') {
-          try {
-            window.__oceanPushPanelStatus('PT FARE HIGH');
-          } catch (_) {}
-        }
-        if (typeof window.__oceanWaitPtFareProceed === 'function') {
-          const go = await window.__oceanWaitPtFareProceed({
-            amount: payAmountNum,
-            maxFare: maxPt,
-          });
-          if (!go) throw new Error('PT fare high — stopped');
-          log('PT FARE · user Proceed anyway');
-        } else {
-          throw new Error('PT fare high ₹' + payAmountNum + ' > ₹' + maxPt);
-        }
-      }
-
-      const payGate = applyAddonBankFallback(
-        resolveDirectQrPayment(allDetails.paymentmethod),
-        responseData && responseData.bankDetailDTO
-      );
-
-      if (typeof window.__oceanWaitIfSiblingInit === 'function') {
-        const goSib = await window.__oceanWaitIfSiblingInit();
-        if (!goSib) throw new Error('Another pair already proceed — stopped');
-      }
-
-      const injPayment = await api.bookingInitPayment({
-        clientTxnId: clientTxnId,
-        amount: payAmount,
-        bankId: payGate.bankId,
-        txnType: payGate.txnType != null ? payGate.txnType : 1,
-        paramList: payGate.paramList || [],
-      });
-      if (!injPayment || injPayment.status !== 200) throw new Error('Payment init failed');
-
-      if (typeof window.__oceanMarkInitPaymentSuccess === 'function') {
-        try {
-          await window.__oceanMarkInitPaymentSuccess();
-        } catch (_) {}
-      }
-
-      T = api.TOK;
-
-      if (payGate.mode === 'ewallet') {
-        log('Payment init OK — irctc eWallet verifyPayment…');
-        if (typeof EwalletDirectHandlerJS === 'undefined') {
-          throw new Error('ewallet_direct.js missing — restart API run');
-        }
-        const ew = new EwalletDirectHandlerJS(
-          allDetails.wsUser,
-          clientTxnId,
-          T,
-          log,
-          {
-            initData: injPayment.data || {},
-            csrf: T.csrf || '',
-            waitMs: 11000,
-          }
-        );
-        const finalResult = await ew.start_process();
-        if (finalResult && (finalResult.status === 'BOOKED' || finalResult.pnr)) {
-          const pnrStr = String(finalResult.pnr || '');
-          runNote = 'BOOKED PNR=' + pnrStr;
-          try {
-            window.__OCEAN_DIRECT_BOOKED_PNR__ = pnrStr;
-          } catch (_) {}
-          if (finalResult.full_data && typeof window.__oceanReportBookingFull === 'function') {
-            try {
-              await window.__oceanReportBookingFull(finalResult.full_data);
-            } catch (_) {}
-          }
-          log('BOOKED! PNR: ' + pnrStr);
-          try {
-            if (typeof window.__oceanPushPanelStatus === 'function') {
-              window.__oceanPushPanelStatus(runNote);
-            }
-          } catch (_) {}
-          return {
-            ok: true,
-            pnr: finalResult.pnr,
-            note: runNote,
-            full_data: finalResult.full_data || null,
-          };
-        }
-        if (finalResult && finalResult.ok === false) {
-          const msg = String(finalResult.error || finalResult.note || 'eWallet failed').trim();
-          runNote = msg;
-          log(msg);
-          throw new Error(msg);
-        }
-        runNote = 'eWallet payment ok, PNR not fetched';
-        log(runNote);
-        return { ok: true, pnr: null, note: runNote };
-      }
-
-      log(`Payment init OK — handing off ${payGate.label} to Direct Host…`);
-      if (typeof window.__oceanNativeDirectBook !== 'function') {
-        throw new Error('Direct Host bridge missing — restart API run');
-      }
-      const hostResult = await window.__oceanNativeDirectBook({
-        mode: payGate.mode,
-        tokens: T,
-        wsUser: allDetails.wsUser,
-        clientTxnId: clientTxnId,
-        amount: payAmount,
-        vpa: allDetails.vpa || '',
-        details: {
-          wsUser: allDetails.wsUser,
-          paymentmethod: allDetails.paymentmethod,
-          vpa: allDetails.vpa || '',
-          amount: payAmount,
-        },
-      });
-      const finalResult =
-        hostResult && hostResult.result ? hostResult.result : hostResult;
-      qrFlowLogLines =
-        (finalResult && Array.isArray(finalResult.fileLogLines) && finalResult.fileLogLines) ||
-        [];
-      if (finalResult && (finalResult.status === 'BOOKED' || finalResult.pnr)) {
-        const pnrStr = String(finalResult.pnr || '');
-        runNote = 'BOOKED PNR=' + pnrStr;
-        try {
-          window.__OCEAN_DIRECT_BOOKED_PNR__ = pnrStr;
-        } catch (_) {}
-        if (finalResult.full_data && typeof window.__oceanReportBookingFull === 'function') {
-          try {
-            await window.__oceanReportBookingFull(finalResult.full_data);
-          } catch (_) {}
-        }
-        log('BOOKED! PNR: ' + pnrStr);
-        try {
-          if (typeof window.__oceanPushPanelStatus === 'function') {
-            window.__oceanPushPanelStatus(runNote);
-          }
-        } catch (_) {}
-        return {
-          ok: true,
-          pnr: finalResult.pnr,
-          note: runNote,
-          full_data: finalResult.full_data || null,
-        };
-      }
-      if (finalResult && finalResult.ok === false) {
-        const failMsg = String(
-          finalResult.error || finalResult.note || `${payGate.label} failed`
-        ).trim();
-        runNote = failMsg;
-        try {
-          window.__OCEAN_DIRECT_SEAT_STOP__ = failMsg;
-        } catch (_) {}
-        markSeatStop(failMsg);
-        return { ok: false, pnr: null, note: failMsg, error: failMsg };
-      }
-      if (finalResult === false) {
-        runNote = 'Payment / PNR failed';
-        log(runNote);
-        return { ok: false, pnr: null, note: runNote };
-      }
-      runNote = (finalResult && finalResult.note) || 'payment ok, PNR not fetched';
-      log(runNote);
-      return { ok: true, pnr: (finalResult && finalResult.pnr) || null, note: runNote };
-    } catch (e) {
-      const raw = e && e.message ? e.message : String(e);
-      const seat =
-        (e && e.panelStatus) ||
-        (e && e.code === 'NO_SEAT' && raw) ||
-        (e && e.code === 'CLIENT_IP_510' && (e.panelStatus || raw)) ||
-        seatStopFromMessage(raw);
-      if (seat) {
-        runNote = seat;
-        markSeatStop(seat);
-      } else {
-        runNote = 'error: ' + raw;
-        log(runNote);
-      }
-      throw e;
-    } finally {
+    if (typeof window.__oceanMarkInitPaymentSuccess === 'function') {
       try {
-        if (qrFlowLogLines.length && api && api.fileLog) {
-          api.fileLog('');
-          for (const line of qrFlowLogLines) api.fileLog(line);
-        }
-        api && api.downloadRunLog && api.downloadRunLog(runNote);
+        await window.__oceanMarkInitPaymentSuccess();
       } catch (_) {}
     }
+
+    if (payGate.mode === 'ewallet') {
+      if (typeof EwalletDirectHandlerJS === 'undefined') {
+        throw new Error('ewallet_direct.js missing');
+      }
+      const ew = new EwalletDirectHandlerJS(allDetails.wsUser, clientTxnId, api.TOK, log, {
+        initData: injPayment.data || {},
+        csrf: api.TOK.csrf || '',
+        waitMs: 11000,
+      });
+      const finalResult = await ew.start_process();
+      if (finalResult && (finalResult.status === 'BOOKED' || finalResult.pnr)) {
+        const pnr = String(finalResult.pnr || '');
+        window.__OCEAN_DIRECT_BOOKED_PNR__ = pnr;
+        log('BOOKED PNR=' + pnr);
+        return { ok: true, pnr, note: 'BOOKED PNR=' + pnr };
+      }
+      throw new Error((finalResult && (finalResult.error || finalResult.note)) || 'eWallet failed');
+    }
+
+    if (typeof window.__oceanNativeDirectBook !== 'function') {
+      throw new Error('Direct Host bridge missing');
+    }
+    log('Payment init OK — ' + payGate.label + '…');
+    const hostResult = await window.__oceanNativeDirectBook({
+      mode: payGate.mode,
+      tokens: api.TOK,
+      wsUser: allDetails.wsUser,
+      clientTxnId,
+      amount: payAmount,
+      vpa: allDetails.vpa || '',
+      details: {
+        wsUser: allDetails.wsUser,
+        paymentmethod: allDetails.paymentmethod,
+        vpa: allDetails.vpa || '',
+        amount: payAmount,
+      },
+    });
+    const finalResult = hostResult && hostResult.result ? hostResult.result : hostResult;
+    if (finalResult && (finalResult.status === 'BOOKED' || finalResult.pnr)) {
+      const pnr = String(finalResult.pnr || '');
+      window.__OCEAN_DIRECT_BOOKED_PNR__ = pnr;
+      log('BOOKED PNR=' + pnr);
+      return { ok: true, pnr, note: 'BOOKED PNR=' + pnr };
+    }
+    if (finalResult && finalResult.ok === false) {
+      const failMsg = String(finalResult.error || finalResult.note || payGate.label + ' failed');
+      markReasonStop(failMsg);
+      return { ok: false, pnr: null, note: failMsg, error: failMsg };
+    }
+    return {
+      ok: true,
+      pnr: (finalResult && finalResult.pnr) || null,
+      note: (finalResult && finalResult.note) || 'Payment / QR started',
+    };
   }
 
   let running = false;
@@ -671,7 +537,7 @@
   async function runDirectAfterLogin() {
     if (running || isDirectPipelineFinished()) return;
     if (!loginGateOk()) {
-      log('Waiting for login… (API after SIGN IN only)');
+      log('Waiting for login…');
       return;
     }
     if (!hasAuthTokens()) {
@@ -680,25 +546,20 @@
     }
     running = true;
     try {
-      try {
-        window.__OCEAN_DIRECT_SEAT_STOP__ = '';
-        window.__OCEAN_DIRECT_BOOKED_PNR__ = '';
-      } catch (_) {}
-      log('Login OK + tokens — starting in-page API (TC → mapps1)…');
+      window.__OCEAN_DIRECT_SEAT_STOP__ = '';
+      window.__OCEAN_DIRECT_BOOKED_PNR__ = '';
       const TOK = await waitForTokens(30000);
       if (!TOK || !TOK.access_token) {
-        throw new Error('Token nahi mila (30s). Network / login check karo.');
+        throw new Error('Token nahi mila (30s). Login check karo.');
       }
-
       const store = readStorage();
       const allDetails = buildAllDetails(store);
       const captchaCreds = store.true_captcha_credentials || {};
-
       const result = await runDirectBookingPipeline(TOK, allDetails, captchaCreds);
       if (result && result.pnr) {
-        log('Done PNR ' + result.pnr);
+        log('BOOKED PNR=' + result.pnr);
       } else {
-        log(result?.note || 'Direct API done');
+        log((result && result.note) || 'Direct API done');
       }
       return result;
     } catch (e) {
@@ -707,34 +568,24 @@
         (e && e.panelStatus) ||
         (e && e.code === 'NO_SEAT' && raw) ||
         (e && e.code === 'CLIENT_IP_510' && (e.panelStatus || raw)) ||
-        seatStopFromMessage(raw) ||
-        (typeof window !== 'undefined' && window.__OCEAN_DIRECT_SEAT_STOP__);
+        seatStopFromMessage(raw);
       if (seat) {
-        markSeatStop(seat);
+        markReasonStop(seat);
       } else {
-        log('Direct Book Error: ' + raw);
-        console.error('[OCEAN Direct]', e);
+        markReasonStop('Failed: ' + raw);
       }
     } finally {
       running = false;
       markDirectPipelineFinished();
-      try {
-        if (
-          !window.__OCEAN_DIRECT_BOOKED_PNR__ &&
-          !window.__OCEAN_DIRECT_SEAT_STOP__
-        ) {
-          log('SCRIPT END');
-        }
-      } catch (_) {
-        if (!window.__OCEAN_DIRECT_SEAT_STOP__) log('SCRIPT END');
+      if (!window.__OCEAN_DIRECT_BOOKED_PNR__ && !window.__OCEAN_DIRECT_SEAT_STOP__) {
+        log('SCRIPT END');
       }
     }
   }
 
   function scheduleDirectStart(reason) {
     if (isDirectPipelineFinished() || running) return;
-    if (!loginGateOk()) return;
-    if (!hasAuthTokens()) return;
+    if (!loginGateOk() || !hasAuthTokens()) return;
     log('Token signal (' + (reason || 'watch') + ')…');
     runDirectAfterLogin();
   }
@@ -749,28 +600,19 @@
     );
   }
 
-  try {
-    Object.defineProperty(window, '__oceanTryStartDirect', {
-      value: debouncedDirectStart,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  } catch (_) {
-    window.__oceanTryStartDirect = debouncedDirectStart;
-  }
+  window.__oceanTryStartDirect = debouncedDirectStart;
+  window.__oceanStartDirectBook = runDirectAfterLogin;
 
   function startTokenWatcher() {
     if (window.__OCEAN_DIRECT_TOKEN_WATCH__) return;
     window.__OCEAN_DIRECT_TOKEN_WATCH__ = true;
-    log('API mode — login first, then watch tokens…');
     const tick = () => {
       if (!window.__OCEAN_DIRECT_BOOK__ || isDirectPipelineFinished() || running) return;
       if (!loginGateOk()) return;
       if (hasAuthTokens()) debouncedDirectStart('poll');
     };
     window.__OCEAN_DIRECT_TOKEN_WATCH_ID__ = setInterval(tick, 500);
-    window.addEventListener('ocean-tokens-updated', () => tick());
+    window.addEventListener('ocean-tokens-updated', tick);
     try {
       window.addEventListener('storage', (ev) => {
         if (ev && ev.key === 'ir:tokens') tick();
@@ -778,24 +620,11 @@
     } catch (_) {}
   }
 
-  try {
-    Object.defineProperty(window, '__oceanStartDirectBook', {
-      value: runDirectAfterLogin,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  } catch (_) {
-    window.__oceanStartDirectBook = runDirectAfterLogin;
-  }
-
   setTimeout(() => {
     startTokenWatcher();
-    try {
-      if (window.__OCEAN_PENDING_DIRECT__ && loginGateOk()) {
-        window.__OCEAN_PENDING_DIRECT__ = false;
-        debouncedDirectStart('pending-cdp');
-      }
-    } catch (_) {}
-  }, 800);
+    if (window.__OCEAN_PENDING_DIRECT__ && loginGateOk()) {
+      window.__OCEAN_PENDING_DIRECT__ = false;
+      debouncedDirectStart('pending');
+    }
+  }, 600);
 })();
