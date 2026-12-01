@@ -22,10 +22,6 @@ class irctcDirectBookingJS {
     } catch (_) {}
   }
 
-  downloadRunLog() {
-    return null;
-  }
-
   genClientTxnId(len = 8) {
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
     const bytes = new Uint8Array(len);
@@ -136,7 +132,7 @@ class irctcDirectBookingJS {
     return 0;
   }
 
-  pushPanelAvailFromStatus(statusStr, amount, phase) {
+  pushPanelAvailFromStatus(statusStr, amount) {
     const p = this.parseAvailKind(statusStr);
     const a = Number(amount);
     let amtTxt = 0;
@@ -157,7 +153,6 @@ class irctcDirectBookingJS {
       seats = m ? parseInt(m[1], 10) : 0;
     }
     this.log(`${label}-${seats}|${amtTxt}`);
-    if (phase) console.log(`[panel:${phase}] ${label}-${seats}|${amtTxt}`);
   }
 
   metricsFromAvlFareResponse(data) {
@@ -195,11 +190,10 @@ class irctcDirectBookingJS {
   }
 
   makeHeaders(referer, csrf) {
-    const ua = navigator.userAgent;
     const tokenCsrf = csrf || this.TOK.csrf || '';
     return {
       accept: 'application/json, text/plain, */*',
-      'accept-language': 'en-US,en;q=0.0',
+      'accept-language': navigator.language || 'en-US,en;q=0.9',
       'content-type': 'application/json; charset=UTF-8',
       'content-language': 'en',
       authorization: `Bearer ${this.TOK.access_token || ''}`,
@@ -208,7 +202,7 @@ class irctcDirectBookingJS {
       bmirak: 'webbm',
       origin: 'https://www.irctc.co.in',
       referer: referer || 'https://www.irctc.co.in/nget/train-search',
-      'user-agent': ua,
+      'user-agent': navigator.userAgent,
       ...(tokenCsrf ? { 'spa-csrf-token': String(tokenCsrf) } : {}),
     };
   }
@@ -316,7 +310,7 @@ class irctcDirectBookingJS {
     opts = {},
     {
       maxRetries = 100,
-      delayMs = 300,
+      delayMs = 350,
       longDelay = false,
       acceptStatus = null,
       extraRetry = null,
@@ -341,28 +335,20 @@ class irctcDirectBookingJS {
 
       if (clientIp) {
         clientIpFails += 1;
-        const why = ' (510/Client IP)';
-        if (statusLabel) this.log(`${statusLabel} (${clientIpFails})${why}`);
-        else this.log(`⚠️ Retry ${clientIpFails}/3 status=${res.status}${why}`);
+        if (statusLabel) this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
         if (clientIpFails >= 3) {
-          if (statusLabel) {
-            const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
-            err.panelStatus = `${statusLabel} (${clientIpFails})${why}`;
-            err.code = 'CLIENT_IP_510';
-            throw err;
-          }
-          return res;
+          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
+          err.panelStatus = `${statusLabel || 'Request'} (${clientIpFails}) (510/Client IP)`;
+          err.code = 'CLIENT_IP_510';
+          throw err;
         }
         await new Promise((r) => setTimeout(r, 10000));
         continue;
       }
 
       const why = blocked ? ' (Akamai/high-load)' : needExtra ? ' (seat not open)' : '';
-      const attempt = i + 1;
       if (statusLabel) {
-        this.log(`${statusLabel} (${attempt})${why}`);
-      } else {
-        this.log(`⚠️ Retry ${attempt}/${maxRetries} status=${res.status}${why}`);
+        this.log(`${statusLabel} (${i + 1})${why}`);
       }
       if (i < maxRetries - 1) {
         const wait = longDelay
@@ -382,7 +368,7 @@ class irctcDirectBookingJS {
       referer: 'https://www.irctc.co.in/nget/booking/psgninput',
     };
     const statusLabel = 'Passenger Submit';
-    const maxHighLoad = 100;
+    const maxHighLoad = 10;
     let clientIpFails = 0;
     let highLoadAttempt = 0;
     let res = null;
@@ -397,11 +383,8 @@ class irctcDirectBookingJS {
         clientIpFails += 1;
         this.log(`${statusLabel} (${clientIpFails}) (510/Client IP)`);
         if (clientIpFails >= 3) {
-          const panelMsg = `${statusLabel} (${clientIpFails}) (510/Client IP)`;
-          const err = new Error(
-            '510 Unable to Process / Client IP — 3 retries failed. Script stop.'
-          );
-          err.panelStatus = panelMsg;
+          const err = new Error('510 Unable to Process / Client IP — 3 retries failed.');
+          err.panelStatus = `${statusLabel} (${clientIpFails}) (510/Client IP)`;
           err.code = 'CLIENT_IP_510';
           throw err;
         }
@@ -423,40 +406,24 @@ class irctcDirectBookingJS {
       if (highLoadAttempt >= maxHighLoad) {
         return res;
       }
-      const wait = Math.floor(Math.random() * (3000 - 1000 + 1)) + 1000;
+      const wait = Math.floor(Math.random() * (2500 - 1000 + 1)) + 1000;
       await new Promise((r) => setTimeout(r, wait));
     }
   }
 
-  mapPassenger(p, i) {
+
+  mapPassenger(p, index) {
     return {
       passengerName: String(p.name || '').trim().slice(0, 16),
       passengerAge: Number(p.age || 0),
       passengerGender: String(p.gender || '').toUpperCase() === 'F' ? 'F' : 'M',
-      passengerBerthChoice: '',
-      passengerFoodChoice: null,
+      passengerBerthChoice: p.berth || '',
+      passengerFoodChoice: p.food || null,
       passengerFoodChoiceBackUp: 'D',
       passengerBedrollChoice: null,
       passengerNationality: 'IN',
-      passengerCardTypeMaster: null,
-      passengerCardNumberMaster: null,
-      psgnConcType: null,
-      psgnConcCardId: null,
-      psgnConcDOB: null,
-      psgnConcCardExpiryDate: null,
-      psgnConcDOBP: null,
-      softMemberId: null,
-      softMemberFlag: null,
-      psgnConcCardExpiryDateP: null,
-      passengerVerified: false,
-      masterPsgnId: null,
-      mpMemberFlag: null,
-      passengerForceNumber: null,
-      passConcessionType: '0',
-      passUPN: null,
-      passBookingCode: null,
-      passengerSerialNumber: i + 1,
-      childBerthFlag: true,
+      passengerSerialNumber: index + 1,
+      childBerthFlag: Boolean(p.childBerth),
       passengerCardType: 'NULL_IDCARD',
       passengerIcardFlag: false,
       passengerCardNumber: null,
@@ -477,8 +444,7 @@ class irctcDirectBookingJS {
         await this.request(path, { method: 'GET', referer });
       }
     }
-    if (!this.TOK.csrf) throw new Error('Token refresh failed (no CSRF). Re-login.');
-    this.log('Session OK');
+    this.log('Session check status: ' + r.status);
     return this.TOK;
   }
 
@@ -500,16 +466,10 @@ class irctcDirectBookingJS {
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/altAvlEnq/TC',
-      {
-        method: 'POST',
-        body,
-        referer: 'https://www.irctc.co.in/nget/train-search',
-      },
-      { maxRetries: 20, delayMs: 400, statusLabel: 'Checking train list' }
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/train-search' },
+      { maxRetries: 25, delayMs: 400, statusLabel: 'Checking train list' }
     );
-    if (!res || res.status >= 400) {
-      throw new Error(`Train list failed: ${JSON.stringify(res && res.data)}`);
-    }
+    if (!res || res.status >= 400) throw new Error('Train list failed');
     this.log('altAvlEnq OK');
     return res;
   }
@@ -526,10 +486,9 @@ class irctcDirectBookingJS {
     if (targetH > 0) {
       const target = new Date();
       target.setHours(targetH, 59, 59, 0);
-      while (true) {
-        const left = target.getTime() - Date.now();
-        if (left <= 0) break;
-        this.log(`⏳ Waiting for ${q} booking... ${Math.ceil(left / 1000)}s`);
+      while (Date.now() < target.getTime()) {
+        const leftSec = Math.ceil((target.getTime() - Date.now()) / 1000);
+        this.log(`Waiting for ${q} booking... ${leftSec}s`);
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
@@ -556,7 +515,7 @@ class irctcDirectBookingJS {
       { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
       {
         maxRetries: 100,
-        delayMs: 300,
+        delayMs: 350,
         statusLabel: 'Checking availability',
         extraRetry: (o) => {
           const st =
@@ -565,9 +524,7 @@ class irctcDirectBookingJS {
         },
       }
     );
-    if (!res || res.status >= 400) {
-      throw new Error(`Avl fare failed: ${JSON.stringify(res && res.data)}`);
-    }
+    if (!res || res.status >= 400) throw new Error('Availability check failed');
 
     const avlSt =
       (res.data && res.data.avlDayList && res.data.avlDayList[0] && res.data.avlDayList[0].availablityStatus) ||
@@ -583,7 +540,7 @@ class irctcDirectBookingJS {
     }
 
     const avlMetrics = this.metricsFromAvlFareResponse(res.data);
-    this.pushPanelAvailFromStatus(avlSt, avlMetrics.amount, 'avl');
+    this.pushPanelAvailFromStatus(avlSt, avlMetrics.amount);
     this.log('avlFarenquiry OK');
     return res;
   }
@@ -607,30 +564,14 @@ class irctcDirectBookingJS {
       quotaCode: details.quota,
       srcStn: details.from,
       trainNo: String(details.trainNo),
-      autoUpgradationSelected: false,
-      captureAddress: 0,
-      clusterFlag: 'N',
-      cod: 'false',
-      gnToCkOpted: false,
-      journalistBooking: false,
-      onwardFlag: 'N',
-      passBooking: false,
-      paymentType: 1,
       reservationMode: 'WS_TA_B2C',
-      twoPhaseAuthRequired: false,
     };
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/boardingStationEnq',
-      {
-        method: 'POST',
-        body,
-        referer: 'https://www.irctc.co.in/nget/booking/train-list',
-      },
-      { maxRetries: 100, delayMs: 300, statusLabel: 'Checking boarding' }
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/train-list' },
+      { maxRetries: 60, delayMs: 350, statusLabel: 'Checking boarding' }
     );
-    if (!res || res.status >= 400) {
-      throw new Error(`Boarding enq failed: ${JSON.stringify(res && res.data)}`);
-    }
+    if (!res || res.status >= 400) throw new Error('Boarding enquiry failed');
     this.log('boardingStationEnq OK');
     return res;
   }
@@ -648,7 +589,6 @@ class irctcDirectBookingJS {
       Array.isArray(details.passengers) && details.passengers.length
         ? details.passengers.slice(0, 6)
         : [details.passenger];
-    const paxList = passengers.map((p, i) => this.mapPassenger(p, i));
     const cnfOnly = details.bookOnlyIfCnf !== false;
 
     const lap = {
@@ -668,18 +608,18 @@ class irctcDirectBookingJS {
       bookOnlyIfCnf: cnfOnly,
       addMealInput: null,
       concessionBooking: false,
-      passengerList: paxList,
+      passengerList: passengers.map((p, i) => this.mapPassenger(p, i)),
       ssQuotaSplitCoach: 'Y',
     };
 
-    const load = {
+    const payload = {
       clusterFlag: 'N',
       onwardFlag: 'N',
       cod: 'false',
       reservationMode: 'WS_TA_B2C',
       autoUpgradationSelected: true,
       gnToCkOpted: false,
-      paymentType: String(details.paymentType),
+      paymentType: String(details.paymentType || 2),
       twoPhaseAuthRequired: false,
       captureAddress: 0,
       wsUserLogin: wsUser,
@@ -689,47 +629,15 @@ class irctcDirectBookingJS {
       reservationUptoStation: details.to,
       mobileNumber: details.mobile,
       ticketType: 'E',
-      mainJourneyTxnId: null,
-      mainJourneyPnr: '',
       captcha: '',
-      generalistChildConfirm: false,
-      ftBooking: false,
-      loyaltyRedemptionBooking: false,
-      loyaltyBankId: null,
-      loyaltyNumber: null,
-      nosbBooking: false,
-      warrentType: 0,
-      ftTnCAgree: false,
-      bookingChoice: 1,
-      bookingConfirmChoice: 1,
       bookOnlyIfCnf: cnfOnly,
-      returnJourney: false,
-      connectingJourney: false,
-      noFood: false,
       lapAvlRequestDTO: [lap],
-      gstDetails: { gstIn: '', error: null },
-      tktAddress: null,
     };
 
-    const res = await this.requestAllLapWithPolicy(load);
+    const res = await this.requestAllLapWithPolicy(payload);
 
-    if (this.isClientIpBlock(res && res.status, res && res.text)) {
-      const err = new Error(
-        '510 Unable to Process / Client IP — 3 retries failed. Script stop.'
-      );
-      err.panelStatus = 'Passenger Submit (510/Client IP)';
-      err.code = 'CLIENT_IP_510';
-      throw err;
-    }
-
-    if (
-      this.isAllLapIncomplete(res) &&
-      !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)
-    ) {
-      const snippet = String((res && res.text) || '').slice(0, 180);
-      throw new Error(
-        `allLap incomplete / high-load (no avlFareResponseDTO[0]). status=${res && res.status} body=${snippet}`
-      );
+    if (this.isAllLapIncomplete(res) && !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)) {
+      throw new Error('allLap incomplete / high-load');
     }
 
     const cap = res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion;
@@ -744,7 +652,7 @@ class irctcDirectBookingJS {
     this.log(`allLap done | avl=${avlStatus} | captcha=${captchaRequired ? 'yes' : 'no'}`);
     const lapMetrics = this.metricsFromLapResponse(res.data);
     if (proceed.ok && (lapMetrics.amount > 0 || avlStatus)) {
-      this.pushPanelAvailFromStatus(avlStatus, lapMetrics.amount, 'lap');
+      this.pushPanelAvailFromStatus(avlStatus, lapMetrics.amount);
     }
     if (!proceed.ok) {
       const msg = proceed.panelStatus || 'NOT AVAILABLE';
@@ -768,39 +676,19 @@ class irctcDirectBookingJS {
   }
 
   async addonServices({ captcha, clientTxnId, paymentType }) {
-    this.log(
-      `Direct: addonServices (captchaAns=${captcha == null || captcha === '' ? 'null' : 'set'})...`
-    );
-    const captchaAns =
-      captcha === null || captcha === undefined || String(captcha).trim() === ''
-        ? null
-        : String(captcha).trim();
-
     const body = {
-      captchaAns,
+      captchaAns: captcha === null || captcha === undefined || String(captcha).trim() === '' ? null : String(captcha).trim(),
       captchaType: 'BOOKINGWS',
       clientTxnId,
-      paymentType,
+      paymentType: paymentType || 2,
       addonLapServices: [{ travelInsuranceOpted: true }],
     };
-
     const res = await this.requestWithRetry(
       '/eticketing/protected/mapps1/addonServices',
-      {
-        method: 'POST',
-        body,
-        referer: 'https://www.irctc.co.in/nget/booking/reviewBooking',
-      },
-      {
-        maxRetries: 100,
-        delayMs: 300,
-        acceptStatus: (r) => r.status === 400,
-      }
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/booking/reviewBooking' },
+      { maxRetries: 60, delayMs: 350, statusLabel: 'Addon services', acceptStatus: (r) => r.status === 400 }
     );
-
-    const errMsg = String(
-      (res && res.data && (res.data.errorMessage || res.data.errorMsg)) || ''
-    ).trim();
+    const errMsg = String((res && res.data && (res.data.errorMessage || res.data.errorMsg)) || '').trim();
     if (errMsg) {
       const seatMsg = this.seatStopPanelStatus('', errMsg);
       if (seatMsg) {
@@ -827,15 +715,11 @@ class irctcDirectBookingJS {
     const path = `/eticketing/protected/mapps1/bookingInitPayment/${clientTxnId}?insurenceApplicable=`;
     const res = await this.requestWithRetry(
       path,
-      {
-        method: 'POST',
-        body,
-        referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions',
-      },
-      { maxRetries: 100, delayMs: 5000 }
+      { method: 'POST', body, referer: 'https://www.irctc.co.in/nget/payment/bkgPaymentOptions' },
+      { maxRetries: 60, delayMs: 1200, statusLabel: 'Init payment' }
     );
     if (!res || res.status !== 200 || this.isAkamaiBlock(res.status, res.text)) {
-      throw new Error(`bookingInitPayment failed: ${res && res.status}`);
+      throw new Error('bookingInitPayment failed');
     }
     this.log('bookingInitPayment OK');
     return res;
