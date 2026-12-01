@@ -9,6 +9,7 @@ public class OceanBridge {
     public interface Callbacks {
         void onStartRun(String runJson);
         void onRunDirectHost(String directJson);
+        void onHostResult(String reqId, boolean ok, String resultJson, String errMsg);
         void onStatus(String message);
         void onQrShow(String base64Qr);
         void onQrHide();
@@ -51,6 +52,11 @@ public class OceanBridge {
     @JavascriptInterface
     public void runDirectHost(String directJson) {
         if (callbacks != null) callbacks.onRunDirectHost(directJson);
+    }
+
+    @JavascriptInterface
+    public void onHostResult(String reqId, boolean ok, String resultJson, String errMsg) {
+        if (callbacks != null) callbacks.onHostResult(reqId, ok, resultJson, errMsg);
     }
 
     @JavascriptInterface
