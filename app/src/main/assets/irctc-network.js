@@ -22,39 +22,53 @@
     }
   };
 
+  function normalizeTokenObj(data) {
+    if (!data || typeof data !== 'object') return null;
+    const accessToken = data.access_token || data.accessToken || '';
+    const refreshToken = data.refresh_token || data.refreshToken || '';
+    const csrf = data.csrf || data.spa_csrf_token || data['spa-csrf-token'] || '';
+    const greq = data.greq || '';
+    const bmiyek = data.bmiyek || '';
+    const wsUserLogin = data.wsUserLogin || data.ws_user_login || '';
+
+    if (accessToken || csrf || greq || refreshToken || bmiyek) {
+      return {
+        access_token: String(accessToken),
+        refresh_token: String(refreshToken),
+        csrf: String(csrf),
+        greq: String(greq),
+        bmiyek: String(bmiyek),
+        wsUserLogin: String(wsUserLogin)
+      };
+    }
+    return null;
+  }
+
   function getFreshTokens() {
     const sources = [
       () => {
-        const raw = localStorage.getItem('ir:tokens');
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('ir:tokens') : null;
         return raw ? JSON.parse(raw) : null;
       },
       () => {
-        const raw = sessionStorage.getItem('ir:tokens');
+        const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ir:tokens') : null;
         return raw ? JSON.parse(raw) : null;
       },
-      () => global.__IR_TOKENS__ || global.irTokens || null
+      () => global.__IR_TOKENS__ || global.irTokens || null,
+      () => {
+        if (global.OceanBridge && typeof global.OceanBridge.getActiveRunStorage === 'function') {
+          const raw = global.OceanBridge.getActiveRunStorage();
+          const parsed = raw ? JSON.parse(raw) : null;
+          return parsed && parsed.tokens ? parsed.tokens : null;
+        }
+        return null;
+      }
     ];
 
     for (const read of sources) {
       try {
-        const data = read();
-        if (data && typeof data === 'object') {
-          const accessToken = data.access_token || data.accessToken || '';
-          const refreshToken = data.refresh_token || data.refreshToken || '';
-          const csrf = data.csrf || data.spa_csrf_token || data['spa-csrf-token'] || '';
-          const greq = data.greq || '';
-          const bmiyek = data.bmiyek || '';
-
-          if (accessToken || csrf || greq || refreshToken) {
-            return {
-              access_token: accessToken,
-              refresh_token: refreshToken,
-              csrf,
-              greq,
-              bmiyek
-            };
-          }
-        }
+        const norm = normalizeTokenObj(read());
+        if (norm) return norm;
       } catch (_) {}
     }
 
@@ -63,7 +77,8 @@
       refresh_token: '',
       csrf: '',
       greq: '',
-      bmiyek: ''
+      bmiyek: '',
+      wsUserLogin: ''
     };
   }
 
@@ -88,6 +103,8 @@
     }
     if (tokens.bmiyek) {
       headers.bmiyek = tokens.bmiyek;
+    } else if (tokens.refresh_token) {
+      headers.bmiyek = tokens.refresh_token;
     }
     if (cookie) {
       headers.cookie = cookie;
@@ -109,7 +126,7 @@
     return new Promise((resolve) => {
       const tokens = options.tokens || getFreshTokens();
       const hasAnyToken = Boolean(
-        tokens.access_token || tokens.csrf || tokens.greq || tokens.refresh_token
+        tokens.access_token || tokens.csrf || tokens.greq || tokens.refresh_token || tokens.bmiyek
       );
 
       if (!hasAnyToken) {
@@ -122,7 +139,10 @@
         return;
       }
 
-      const cookie = typeof options.cookie === 'string' ? options.cookie : (document.cookie || '');
+      const cookie =
+        typeof options.cookie === 'string'
+          ? options.cookie
+          : (typeof document !== 'undefined' ? document.cookie || '' : '');
       const headers = buildNetworkHeaders(options.headers, tokens, cookie);
       const callId = 'net_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 
@@ -181,10 +201,13 @@
     }
   }
 
-  global.irctcNetwork = {
+  const networkApi = {
     getFreshTokens,
     buildNetworkHeaders,
     sendViaBridge,
     requestAllLap
   };
+
+  global.irctcNetwork = networkApi;
+  global.irctcNetwork = networkApi;
 })(window);
