@@ -13,6 +13,34 @@ class irctcDirectBookingJS {
     if (this.onLog) this.onLog(line);
   }
 
+  syncFreshTokens() {
+    try {
+      if (typeof window !== 'undefined' && window.irctcNetwork && typeof window.irctcNetwork.getFreshTokens === 'function') {
+        const fresh = window.irctcNetwork.getFreshTokens();
+        if (fresh) {
+          if (fresh.access_token) this.TOK.access_token = fresh.access_token;
+          if (fresh.refresh_token) this.TOK.refresh_token = fresh.refresh_token;
+          if (fresh.csrf) this.TOK.csrf = fresh.csrf;
+          if (fresh.greq) this.TOK.greq = fresh.greq;
+          if (fresh.bmiyek) this.TOK.bmiyek = fresh.bmiyek;
+        }
+      } else if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem('ir:tokens') || sessionStorage.getItem('ir:tokens') || '';
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.access_token) this.TOK.access_token = parsed.access_token;
+            if (parsed.refresh_token) this.TOK.refresh_token = parsed.refresh_token;
+            if (parsed.csrf) this.TOK.csrf = parsed.csrf;
+            if (parsed.greq) this.TOK.greq = parsed.greq;
+            if (parsed.bmiyek) this.TOK.bmiyek = parsed.bmiyek;
+          }
+        }
+      }
+    } catch (_) {}
+    return this.TOK;
+  }
+
   seatsFromAvailStatus(statusStr) {
     const raw = String(statusStr || '').trim();
     const m = raw.match(/AVAILABLE[-\s]*(\d+)/i);
@@ -160,21 +188,36 @@ class irctcDirectBookingJS {
   }
 
   makeHeaders(referer, csrf) {
+    this.syncFreshTokens();
     const tokenCsrf = csrf || this.TOK.csrf || '';
-    return {
+    const headers = {
       accept: 'application/json, text/plain, */*',
       'accept-language': 'en-US,en;q=0.9',
       'content-type': 'application/json; charset=UTF-8',
       'content-language': 'en',
-      authorization: `Bearer ${this.TOK.access_token || ''}`,
-      bmiyek: this.TOK.refresh_token || '',
-      greq: this.TOK.greq || '',
-      bmirak: 'webbm',
       origin: 'https://www.irctc.co.in',
       referer: referer || 'https://www.irctc.co.in/nget/booking/psgninput',
-      'user-agent': navigator.userAgent,
-      ...(tokenCsrf ? { 'spa-csrf-token': String(tokenCsrf) } : {}),
     };
+    if (this.TOK.access_token) {
+      headers.authorization = `Bearer ${this.TOK.access_token}`;
+    }
+    if (this.TOK.refresh_token) {
+      headers.bmiyek = this.TOK.refresh_token;
+    }
+    if (this.TOK.greq) {
+      headers.greq = this.TOK.greq;
+    }
+    if (this.TOK.bmiyek) {
+      headers.bmiyek = this.TOK.bmiyek;
+    }
+    headers.bmirak = 'webbm';
+    if (typeof navigator !== 'undefined' && navigator.userAgent) {
+      headers['user-agent'] = navigator.userAgent;
+    }
+    if (tokenCsrf) {
+      headers['spa-csrf-token'] = String(tokenCsrf);
+    }
+    return headers;
   }
 
   isClientIpBlock(status, text) {
@@ -265,6 +308,7 @@ class irctcDirectBookingJS {
     let highLoadAttempt = 0;
     let res = null;
 
+    this.syncFreshTokens();
     this.log(statusLabel);
 
     while (true) {
@@ -298,10 +342,11 @@ class irctcDirectBookingJS {
       const retryMsg = `${statusLabel} (${highLoadAttempt})${why}`;
       this.log(retryMsg);
       if (highLoadAttempt >= maxHighLoad) {
+        const snippet = res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
         const reason =
           (res && res.data && (res.data.errorMessage || res.data.errorMsg)) ||
           (res && res.status && res.status !== 200
-            ? `allLap HTTP ${res.status}`
+            ? `allLap HTTP ${res.status}${snippet ? ` · ${snippet}` : ''}`
             : `allLap high-load (${maxHighLoad} tries)`);
         const err = new Error(String(reason).trim());
         err.panelStatus = String(reason).trim();
@@ -315,10 +360,42 @@ class irctcDirectBookingJS {
   async request(path, { method = 'GET', body = null, referer = null } = {}) {
     const url = path.startsWith('http') ? path : `${this.BASE}${path}`;
     const headers = this.makeHeaders(referer, this.TOK.csrf);
+    const payloadStr = body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+    const cookieStr = typeof document !== 'undefined' ? document.cookie || '' : '';
+
+    if (
+      typeof window !== 'undefined' &&
+      window.irctcNetwork &&
+      typeof window.irctcNetwork.sendViaBridge === 'function' &&
+      window.OceanBridge &&
+      typeof window.OceanBridge.sendBridgeRequest === 'function'
+    ) {
+      const bridgeRes = await window.irctcNetwork.sendViaBridge(url, {
+        method,
+        headers,
+        payload: payloadStr,
+        tokens: { ...this.TOK },
+        cookie: cookieStr,
+      });
+
+      const text = String(bridgeRes && bridgeRes.body != null ? bridgeRes.body : bridgeRes && bridgeRes.error ? bridgeRes.error : '');
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch (_) {}
+
+      return {
+        status: Number(bridgeRes && bridgeRes.status ? bridgeRes.status : 0),
+        data,
+        text,
+        csrf: this.TOK.csrf,
+      };
+    }
+
     const resp = await fetch(url, {
       method,
       headers,
-      body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      body: method === 'GET' || method === 'HEAD' || !payloadStr ? undefined : payloadStr,
       credentials: 'include',
     });
     const newCsrf = resp.headers.get('csrf-token') || resp.headers.get('spa-csrf-token') || '';
@@ -423,6 +500,7 @@ class irctcDirectBookingJS {
   }
 
   async ensureFreshTokens() {
+    this.syncFreshTokens();
     this.log('Refreshing session (validateUser)...');
     const path = '/eticketing/protected/mapps1/validateUser?source=3';
     const referer = 'https://www.irctc.co.in/nget/train-search';
@@ -591,6 +669,7 @@ class irctcDirectBookingJS {
   }
 
   async allLapAvlFareEnq(details) {
+    this.syncFreshTokens();
     const wsUser = this.TOK.wsUserLogin || details.wsUser;
     if (!wsUser) {
       const err = new Error('wsUserLogin missing');
@@ -660,10 +739,11 @@ class irctcDirectBookingJS {
       this.isAllLapIncomplete(res) &&
       !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)
     ) {
+      const snippet = res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
       const reason =
         (res && res.data && (res.data.errorMessage || res.data.errorMsg)) ||
         (res && res.status && res.status !== 200
-          ? `allLap HTTP ${res.status}`
+          ? `allLap HTTP ${res.status}${snippet ? ` · ${snippet}` : ''}`
           : 'allLap high-load / incomplete');
       const err = new Error(String(reason).trim());
       err.panelStatus = String(reason).trim();
