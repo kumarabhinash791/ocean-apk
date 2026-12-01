@@ -1,9 +1,17 @@
-package com.ocean.app; // Apna package name yahan rakhein
+package com.ocean.app; // Apne build.gradle namespace ke saath match karein
 
-import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -17,12 +25,101 @@ import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 
 public class OceanBridge {
-    private final Activity activity;
-    private final WebView webView;
+    private final MainActivity activity;
+    private final WebView wvUi;
+    private final WebView wvTarget;
+    private final WebView wvHost;
+    private final TextView tvStatus;
+    private final LinearLayout qrOverlay;
+    private final ImageView ivQr;
+    private final SharedPreferences prefs;
 
-    public OceanBridge(Activity activity, WebView webView) {
+    public OceanBridge(MainActivity activity, WebView wvUi, WebView wvTarget, WebView wvHost,
+                       TextView tvStatus, LinearLayout qrOverlay, ImageView ivQr) {
         this.activity = activity;
-        this.webView = webView;
+        this.wvUi = wvUi;
+        this.wvTarget = wvTarget;
+        this.wvHost = wvHost;
+        this.tvStatus = tvStatus;
+        this.qrOverlay = qrOverlay;
+        this.ivQr = ivQr;
+        this.prefs = activity.getSharedPreferences("ocean_store", Context.MODE_PRIVATE);
+    }
+
+    @JavascriptInterface
+    public String getCollection(String kind) {
+        return prefs.getString("col_" + kind, "[]");
+    }
+
+    @JavascriptInterface
+    public void saveCollection(String kind, String jsonArray) {
+        prefs.edit().putString("col_" + kind, jsonArray != null ? jsonArray : "[]").apply();
+    }
+
+    @JavascriptInterface
+    public String getUiState() {
+        return prefs.getString("ui_state", "{}");
+    }
+
+    @JavascriptInterface
+    public void setUiState(String jsonState) {
+        prefs.edit().putString("ui_state", jsonState != null ? jsonState : "{}").apply();
+    }
+
+    @JavascriptInterface
+    public void pushStatus(final String text) {
+        activity.runOnUiThread(() -> {
+            if (tvStatus != null) tvStatus.setText(text != null ? text : "");
+        });
+    }
+
+    @JavascriptInterface
+    public void showQr(final String base64OrDataUrl) {
+        activity.runOnUiThread(() -> {
+            try {
+                if (qrOverlay == null || ivQr == null || base64OrDataUrl == null) return;
+                String clean = base64OrDataUrl.contains(",")
+                        ? base64OrDataUrl.substring(base64OrDataUrl.indexOf(',') + 1)
+                        : base64OrDataUrl;
+                byte[] bytes = Base64.decode(clean, Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp != null) {
+                    ivQr.setImageBitmap(bmp);
+                    qrOverlay.setVisibility(View.VISIBLE);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    @JavascriptInterface
+    public void startRun(final String runJson) {
+        activity.runOnUiThread(() -> {
+            try {
+                JSONObject cfg = new JSONObject(runJson);
+                String startUrl = cfg.optString("startUrl", "https://www.irctc.co.in/nget/train-search");
+                String storageJson = cfg.optString("storageJson", "{}");
+                prefs.edit().putString("active_run_storage", storageJson).apply();
+
+                if (tvStatus != null) tvStatus.setText("Opening target...");
+                if (wvUi != null) wvUi.setVisibility(View.GONE);
+                if (wvTarget != null) {
+                    wvTarget.setVisibility(View.VISIBLE);
+                    wvTarget.loadUrl(startUrl);
+                }
+            } catch (Exception e) {
+                pushStatus("Start error: " + e.getMessage());
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String getActiveRunStorage() {
+        return prefs.getString("active_run_storage", "{}");
+    }
+
+    @JavascriptInterface
+    public void quitApp() {
+        activity.runOnUiThread(activity::finish);
     }
 
     @JavascriptInterface
@@ -51,7 +148,6 @@ public class OceanBridge {
                 conn.setReadTimeout(15000);
                 conn.setUseCaches(false);
 
-                // Default irctc-network headers (x-requested-with nahi bhejna hai)
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 conn.setRequestProperty("Accept", "application/json, text/plain, */*");
                 conn.setRequestProperty("Origin", "https://www.irctc.co.in");
@@ -65,9 +161,7 @@ public class OceanBridge {
                         String key = keys.next();
                         if (key == null || "x-requested-with".equalsIgnoreCase(key)) continue;
                         String val = headersObj.optString(key, "");
-                        if (!val.isEmpty()) {
-                            conn.setRequestProperty(key, val);
-                        }
+                        if (!val.isEmpty()) conn.setRequestProperty(key, val);
                     }
                 }
 
@@ -76,21 +170,11 @@ public class OceanBridge {
                 String greq = tokens.optString("greq", "");
                 String bmiyek = tokens.optString("bmiyek", "");
 
-                if (!accessToken.isEmpty()) {
-                    conn.setRequestProperty("Authorization", "Bearer " + accessToken);
-                }
-                if (!csrf.isEmpty()) {
-                    conn.setRequestProperty("spa-csrf-token", csrf);
-                }
-                if (!greq.isEmpty()) {
-                    conn.setRequestProperty("greq", greq);
-                }
-                if (!bmiyek.isEmpty()) {
-                    conn.setRequestProperty("bmiyek", bmiyek);
-                }
-                if (!cookie.isEmpty()) {
-                    conn.setRequestProperty("Cookie", cookie);
-                }
+                if (!accessToken.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + accessToken);
+                if (!csrf.isEmpty()) conn.setRequestProperty("spa-csrf-token", csrf);
+                if (!greq.isEmpty()) conn.setRequestProperty("greq", greq);
+                if (!bmiyek.isEmpty()) conn.setRequestProperty("bmiyek", bmiyek);
+                if (!cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
 
                 if ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)) {
                     conn.setDoOutput(true);
@@ -130,8 +214,7 @@ public class OceanBridge {
                     err.put("body", "");
                     err.put("error", e.getMessage() != null ? e.getMessage() : "Bridge error");
                     deliverResult(callId, err.toString());
-                } catch (Exception ignored) {
-                }
+                } catch (Exception ignored) {}
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -141,6 +224,8 @@ public class OceanBridge {
     private void deliverResult(final String callId, final String jsonResult) {
         final String js = "window.__onBridgeResult && window.__onBridgeResult("
                 + JSONObject.quote(callId) + "," + JSONObject.quote(jsonResult) + ");";
-        activity.runOnUiThread(() -> webView.evaluateJavascript(js, null));
+        activity.runOnUiThread(() -> {
+            if (wvTarget != null) wvTarget.evaluateJavascript(js, null);
+        });
     }
 }
