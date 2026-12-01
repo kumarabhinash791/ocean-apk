@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -25,6 +27,10 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
 
     private static final String CHROME_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final long AUTOMATION_GRACE_MS = 8000L;
+
+    private final Handler graceHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingInjectRunnable = null;
 
     private WebView wvUi;
     private WebView wvTarget;
@@ -36,6 +42,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
     private String currentMode = "direct";
     private String currentStorageJson = "{}";
     private boolean injectedOnce = false;
+    private int runGeneration = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -99,13 +106,38 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
         wvTarget.setVisibility(View.VISIBLE);
     }
 
+    private void cancelPendingGraceInject() {
+        if (pendingInjectRunnable != null) {
+            graceHandler.removeCallbacks(pendingInjectRunnable);
+            pendingInjectRunnable = null;
+        }
+    }
+
+    private void scheduleGraceInject(WebView view, String url) {
+        cancelPendingGraceInject();
+        final int expectedGen = runGeneration;
+        pendingInjectRunnable = () -> {
+            pendingInjectRunnable = null;
+            if (isFinishing() || isDestroyed()) return;
+            if (expectedGen != runGeneration) return;
+            if (view == null || view.getUrl() == null || view.getUrl().startsWith("about:")) return;
+            injectScriptsIntoTarget(view);
+        };
+        graceHandler.postDelayed(pendingInjectRunnable, AUTOMATION_GRACE_MS);
+    }
+
     private void setupTargetClient() {
         wvTarget.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url == null || url.startsWith("about:")) return;
-                injectScriptsIntoTarget(view);
+                CookieManager.getInstance().flush();
+                if (!injectedOnce) {
+                    scheduleGraceInject(view, url);
+                } else {
+                    injectScriptsIntoTarget(view);
+                }
             }
 
             @Override
@@ -124,6 +156,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
         String resetFlagsJs = !injectedOnce
                 ? "window.__OCEAN_DIRECT_PIPELINE_DONE__ = false;" +
                   "window.__OCEAN_DIRECT_TRIGGERED__ = false;" +
+                  "window.__OCEAN_POST_LOGIN_FIRED__ = false;" +
                   "window.__OCEAN_LOGIN_WATCH_STARTED__ = false;" +
                   "window.__OCEAN_LOGIN_OK__ = false;" +
                   "window.__OCEAN_DIRECT_BOOT__ = false;" +
@@ -218,6 +251,8 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
     public void onStartRun(String runJson) {
         runOnUiThread(() -> {
             try {
+                cancelPendingGraceInject();
+                runGeneration += 1;
                 JSONObject cfg = new JSONObject(runJson);
                 currentMode = cfg.optString("mode", "direct");
                 currentStorageJson = cfg.optString("storageJson", "{}");
@@ -317,6 +352,18 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
     @Override
     public void onCloseApp() {
         runOnUiThread(this::finishAffinity);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelPendingGraceInject();
+        super.onDestroy();
     }
 
     @Override
