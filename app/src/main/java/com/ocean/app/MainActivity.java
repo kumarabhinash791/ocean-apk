@@ -266,6 +266,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 injectedOnce = false;
 
                 onQrHide();
+                CookieManager.getInstance().flush();
                 onStatus("LAUNCHING...");
                 showTargetView();
                 wvTarget.loadUrl(startUrl);
