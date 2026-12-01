@@ -54,6 +54,10 @@ if (window === window.top && location.href.includes('/nget')) {
       return new Promise((r) => setTimeout(r, ms));
     }
 
+    function charDelayMs() {
+      return Math.floor(Math.random() * (155 - 85 + 1)) + 85;
+    }
+
     function normText(el) {
       return ((el && (el.innerText || el.textContent)) || '')
         .replace(/\s+/g, ' ')
@@ -230,15 +234,26 @@ if (window === window.top && location.href.includes('/nget')) {
       }
     }
 
-    function fillInput(el, value) {
+    async function fillInput(el, value) {
       if (!el) return false;
       const str = String(value ?? '');
       try {
         el.focus();
         el.value = '';
         el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-        el.value = str;
-        el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+
+        for (const ch of str) {
+          el.dispatchEvent(
+            new KeyboardEvent('keydown', { key: ch, bubbles: true, cancelable: true })
+          );
+          el.value = String(el.value || '') + ch;
+          el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(
+            new KeyboardEvent('keyup', { key: ch, bubbles: true, cancelable: true })
+          );
+          await sleep(charDelayMs());
+        }
+
         el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
         el.blur();
         return String(el.value || '') === str;
@@ -469,7 +484,7 @@ if (window === window.top && location.href.includes('/nget')) {
         "app-login input[formcontrolname='password'], input[formcontrolname='password'], #password"
       );
 
-      if (userEl) fillInput(userEl, cred.user_name);
+      if (userEl) await fillInput(userEl, cred.user_name);
       await sleep(200);
 
       if (manualLogin) {
@@ -477,7 +492,7 @@ if (window === window.top && location.href.includes('/nget')) {
         return;
       }
 
-      if (passEl) fillInput(passEl, cred.password);
+      if (passEl) await fillInput(passEl, cred.password);
       await sleep(300);
 
       const signInBtn = findSignInBtn();
