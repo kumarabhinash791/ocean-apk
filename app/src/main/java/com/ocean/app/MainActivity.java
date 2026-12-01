@@ -77,6 +77,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
         cookieManager.setAcceptThirdPartyCookies(wvHost, true);
 
         setupTargetClient();
+        onStatus("Ready · STANDBY");
 
         wvUi.loadUrl("file:///android_asset/ui/index.html");
         wvHost.loadUrl("file:///android_asset/host/direct-host.html");
@@ -134,6 +135,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 if (url == null || url.startsWith("about:")) return;
                 CookieManager.getInstance().flush();
                 if (!injectedOnce) {
+                    onStatus("LOADING irctc…");
                     scheduleGraceInject(view, url);
                 } else {
                     injectScriptsIntoTarget(view);
@@ -223,6 +225,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
 
         if (!injectedOnce) {
             injectedOnce = true;
+            onStatus("AUTOMATING");
             String contentScript = "eticket".equals(currentMode)
                     ? "inject/content_script_beta.js"
                     : "inject/content_script.js";
@@ -263,7 +266,7 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 injectedOnce = false;
 
                 onQrHide();
-                onStatus("Launching · " + currentMode.toUpperCase());
+                onStatus("LAUNCHING...");
                 showTargetView();
                 wvTarget.loadUrl(startUrl);
             } catch (Exception e) {
@@ -306,6 +309,11 @@ public class MainActivity extends AppCompatActivity implements OceanBridge.Callb
                 onStatus("Host error: " + e.getMessage());
             }
         });
+    }
+
+    @Override
+    public void onHostResult(String reqId, boolean ok, String resultJson, String errMsg) {
+        deliverHostResultToTarget(reqId, ok, resultJson, errMsg);
     }
 
     public void deliverHostResultToTarget(String reqId, boolean ok, String resultJson, String errMsg) {
