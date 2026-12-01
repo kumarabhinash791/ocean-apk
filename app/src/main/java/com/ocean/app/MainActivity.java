@@ -1,4 +1,4 @@
-package com.ocean.app; // Apna package name yahan rakhein
+package com.ocean.app; // Apna package name yahan rakhe
 
 import android.os.Bundle;
 import android.webkit.CookieManager;
