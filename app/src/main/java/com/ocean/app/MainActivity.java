@@ -1,4 +1,4 @@
-package com.ocean.app; // Apne build.gradle namespace ke saath match karein
+package com.ocean.app; // Apne build.gradle namespace ke saath match karei
 
 import android.os.Bundle;
 import android.view.View;
