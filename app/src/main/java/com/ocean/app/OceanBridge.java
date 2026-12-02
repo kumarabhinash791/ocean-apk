@@ -69,7 +69,9 @@ public class OceanBridge {
     @JavascriptInterface
     public void pushStatus(final String text) {
         activity.runOnUiThread(() -> {
-            if (tvStatus != null) tvStatus.setText(text != null ? text : "");
+            if (tvStatus != null && text != null && !text.trim().isEmpty()) {
+                tvStatus.setText(text.trim());
+            }
         });
     }
 
@@ -92,15 +94,26 @@ public class OceanBridge {
     }
 
     @JavascriptInterface
+    public void hideQr() {
+        activity.runOnUiThread(() -> {
+            if (qrOverlay != null) qrOverlay.setVisibility(View.GONE);
+        });
+    }
+
+    @JavascriptInterface
     public void startRun(final String runJson) {
         activity.runOnUiThread(() -> {
             try {
                 JSONObject cfg = new JSONObject(runJson);
+                String mode = cfg.optString("mode", "direct");
                 String startUrl = cfg.optString("startUrl", "https://www.irctc.co.in/nget/train-search");
                 String storageJson = cfg.optString("storageJson", "{}");
-                prefs.edit().putString("active_run_storage", storageJson).apply();
+                prefs.edit()
+                        .putString("active_run_mode", mode)
+                        .putString("active_run_storage", storageJson)
+                        .apply();
 
-                if (tvStatus != null) tvStatus.setText("Opening target...");
+                if (tvStatus != null) tvStatus.setText("Loading " + mode + "...");
                 if (wvUi != null) wvUi.setVisibility(View.GONE);
                 if (wvTarget != null) {
                     wvTarget.setVisibility(View.VISIBLE);
@@ -112,9 +125,36 @@ public class OceanBridge {
         });
     }
 
+    public String getActiveRunMode() {
+        return prefs.getString("active_run_mode", "direct");
+    }
+
     @JavascriptInterface
     public String getActiveRunStorage() {
         return prefs.getString("active_run_storage", "{}");
+    }
+
+    @JavascriptInterface
+    public void startDirectHost(final String reqId, final String payloadJson) {
+        activity.runOnUiThread(() -> {
+            if (wvHost == null) {
+                finishDirectHost(reqId, "{\"ok\":false,\"error\":\"wvHost missing\"}");
+                return;
+            }
+            String js = "window.__runAndroidDirectHost && window.__runAndroidDirectHost("
+                    + JSONObject.quote(reqId) + "," + payloadJson + ");";
+            wvHost.evaluateJavascript(js, null);
+        });
+    }
+
+    @JavascriptInterface
+    public void finishDirectHost(final String reqId, final String resultJson) {
+        activity.runOnUiThread(() -> {
+            if (wvTarget == null) return;
+            String js = "window.__onDirectHostDone && window.__onDirectHostDone("
+                    + JSONObject.quote(reqId) + "," + JSONObject.quote(resultJson) + ");";
+            wvTarget.evaluateJavascript(js, null);
+        });
     }
 
     @JavascriptInterface
@@ -151,7 +191,6 @@ public class OceanBridge {
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 conn.setRequestProperty("Accept", "application/json, text/plain, */*");
                 conn.setRequestProperty("Origin", "https://www.irctc.co.in");
-                conn.setRequestProperty("Referer", "https://www.irctc.co.in/nget/booking/psgninput");
                 conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
                 conn.setRequestProperty("Content-Language", "en");
 
