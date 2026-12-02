@@ -12,7 +12,6 @@
 
   window.__OCEAN_STORAGE__ = storage;
 
-  // Fallback helpers expected by classic content_script.js
   if (typeof window.getMsg !== 'function') {
     window.getMsg = function (data, type) {
       return { id: 'irctc', sender: 'content_script', msg: { type, data } };
@@ -100,8 +99,7 @@
   }
 
   const msgListeners = [];
-  window.chrome = window.chrome || {};
-  window.chrome.runtime = {
+  const runtimeApi = {
     lastError: null,
     getURL: (p) => 'file:///android_asset/' + String(p || '').replace(/^\/+/, ''),
     sendMessage(msg, cb) {
@@ -144,28 +142,43 @@
     },
   };
 
-  window.chrome.storage = {
-    local: {
-      get(keys, cb) {
-        const callback = typeof cb === 'function' ? cb : () => {};
-        if (keys == null) return callback({ ...storage });
-        if (typeof keys === 'string') return callback({ [keys]: storage[keys] });
-        if (Array.isArray(keys)) {
-          const out = {};
-          for (const k of keys) out[k] = storage[k];
-          return callback(out);
+  const storageLocal = {
+    get(keys, cb) {
+      let result = {};
+      if (keys == null) {
+        result = { ...storage };
+      } else if (typeof keys === 'string') {
+        result = { [keys]: storage[keys] };
+      } else if (Array.isArray(keys)) {
+        for (const k of keys) result[k] = storage[k];
+      } else if (typeof keys === 'object') {
+        result = { ...keys };
+        for (const k of Object.keys(keys)) {
+          if (Object.prototype.hasOwnProperty.call(storage, k)) result[k] = storage[k];
         }
-        callback({ ...storage });
-      },
-      set(items, cb) {
-        storage = Object.assign({}, storage, items || {});
-        window.__OCEAN_STORAGE__ = storage;
-        if (typeof cb === 'function') cb();
-      },
+      }
+      if (typeof cb === 'function') {
+        cb(result);
+        return;
+      }
+      return Promise.resolve(result);
+    },
+    set(items, cb) {
+      storage = Object.assign({}, storage, items || {});
+      window.__OCEAN_STORAGE__ = storage;
+      if (typeof cb === 'function') {
+        cb();
+        return;
+      }
+      return Promise.resolve();
     },
   };
 
-  window.__ocRt = window.chrome;
+  window.chrome = window.chrome || {};
+  window.chrome.runtime = runtimeApi;
+  window.chrome.storage = { local: storageLocal };
+  window.__ocRt = { runtime: runtimeApi, storage: { local: storageLocal } };
+
   window.__oceanDispatchMessage = function (message) {
     for (const fn of msgListeners.slice()) {
       try { fn(message, { id: 'android' }, () => {}); } catch (_) {}
