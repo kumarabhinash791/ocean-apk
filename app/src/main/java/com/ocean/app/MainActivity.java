@@ -31,6 +31,9 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout qrOverlay;
     private ImageView ivQr;
 
+    private static final long AUTOMATION_GRACE_MS = 8000L;
+    private Runnable pendingInjectTask = null;
+
     private static final String MOBILE_CHROME_UA =
             "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
@@ -73,7 +76,27 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                injectTargetAutomation(view, url, bridge.getActiveRunMode());
+                if (url == null || !url.contains("irctc.co.in")) return;
+
+                if (pendingInjectTask != null) {
+                    view.removeCallbacks(pendingInjectTask);
+                }
+
+                final String mode = bridge.getActiveRunMode();
+                final boolean isFirstSearchPage = url.contains("train-search");
+                long delayMs = isFirstSearchPage ? AUTOMATION_GRACE_MS : 1000L;
+
+                if (isFirstSearchPage && tvStatus != null) {
+                    runOnUiThread(() -> tvStatus.setText("LOADING irctc · Waiting 8s..."));
+                }
+
+                pendingInjectTask = () -> {
+                    if (isFirstSearchPage && tvStatus != null) {
+                        runOnUiThread(() -> tvStatus.setText("AUTOMATING..."));
+                    }
+                    injectTargetAutomation(view, url, mode);
+                };
+                view.postDelayed(pendingInjectTask, delayMs);
             }
         });
 
@@ -137,69 +160,88 @@ public class MainActivity extends AppCompatActivity {
         wv.addJavascriptInterface(bridge, "OceanBridge");
     }
 
+    private void evalScript(WebView webView, String js) {
+        if (webView == null || js == null || js.trim().isEmpty()) return;
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
     public void injectTargetAutomation(WebView webView, String url, String mode) {
         if (webView == null) return;
         boolean isDirect = "direct".equalsIgnoreCase(mode);
         boolean isBeta = "eticket".equalsIgnoreCase(mode) || (url != null && url.contains("/eticket"));
+        String injectFlag = isDirect
+                ? "__OCEAN_DIRECT_INJECTED__"
+                : (isBeta ? "__OCEAN_BETA_INJECTED__" : "__OCEAN_NGET_INJECTED__");
 
-        StringBuilder bundleJs = new StringBuilder();
-        bundleJs.append("(function(){\n");
-        bundleJs.append("  try {\n");
+        // 1. Token collector (exact software token-injector.js — no double hook)
+        evalScript(webView, readAssetText("inject/token-injector.js"));
+
+        // 2. Android Chrome Shim (storage + debuggerClick/Type + Direct Host bridge)
+        evalScript(webView, readAssetText("inject/chrome-shim.js"));
+
+        // 3. Direct mode setup (stale token clear + booking_direct + ewallet_direct + direct_book_boot)
         if (isDirect) {
-            bundleJs.append("    window.__OCEAN_DIRECT_BOOK__ = true;\n");
-        }
+            String directPrep =
+                    "(function(){" +
+                    "  window.__OCEAN_DIRECT_BOOK__ = true;" +
+                    "  var loggedIn = Array.from(document.querySelectorAll('a.search_btn.loginText, a.loginText, a.search_btn, app-header a, label b')).some(function(el){" +
+                    "    var t = ((el.innerText || el.textContent || '') + '').replace(/\\s+/g, ' ').trim().toUpperCase();" +
+                    "    return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\\b/.test(t);" +
+                    "  });" +
+                    "  if (!loggedIn) {" +
+                    "    try { localStorage.removeItem('ir:tokens'); } catch(_) {}" +
+                    "    window.__OCEAN_LOGIN_OK__ = false;" +
+                    "  } else {" +
+                    "    window.__OCEAN_LOGIN_OK__ = true;" +
+                    "  }" +
+                    "})();";
+            evalScript(webView, directPrep);
 
-        String[] files = isDirect
-                ? new String[]{
-                    "irctc-network.js",
-                    "inject/token-injector.js",
-                    "inject/chrome-shim.js",
-                    "inject/booking_direct.js",
-                    "inject/ewallet_direct.js",
-                    "inject/direct_book_boot.js",
-                    "inject/content_script.js"
-                }
-                : isBeta
-                ? new String[]{
-                    "irctc-network.js",
-                    "inject/token-injector.js",
-                    "inject/chrome-shim.js",
-                    "inject/content_script_beta.js"
-                }
-                : new String[]{
-                    "irctc-network.js",
-                    "inject/token-injector.js",
-                    "inject/chrome-shim.js",
-                    "inject/content_script.js"
-                };
-
-        for (String path : files) {
-            String code = readAssetText(path);
-            if (code != null && !code.trim().isEmpty()) {
-                bundleJs.append("\n// --- ").append(path).append(" ---\n");
-                bundleJs.append(code).append("\n");
+            String bookingDirect = readAssetText("inject/booking_direct.js");
+            if (bookingDirect != null) {
+                evalScript(webView, "if (typeof irctcDirectBookingJS === 'undefined') {\n" + bookingDirect + "\n}");
             }
+
+            String ewalletDirect = readAssetText("inject/ewallet_direct.js");
+            if (ewalletDirect != null) {
+                evalScript(webView, "if (typeof EwalletDirectHandlerJS === 'undefined') {\n" + ewalletDirect + "\n}");
+            }
+
+            evalScript(webView, readAssetText("inject/direct_book_boot.js"));
         }
 
+        // 4. Content script (once per page, guarded by injectFlag — exact chrome-runner.js parity)
+        String contentFile = isBeta ? "inject/content_script_beta.js" : "inject/content_script.js";
+        String contentCode = readAssetText(contentFile);
+        if (contentCode != null && !contentCode.trim().isEmpty()) {
+            String wrappedContent =
+                    "(function(){\n" +
+                    "  if (window[" + JSONObject.quote(injectFlag) + "]) return;\n" +
+                    "  window[" + JSONObject.quote(injectFlag) + "] = true;\n" +
+                    "  try {\n" +
+                    "    (function(chrome){\n" +
+                    contentCode + "\n" +
+                    "    })(window.__ocRt || window.chrome);\n" +
+                    "  } catch (e) {\n" +
+                    "    if (window.OceanBridge) window.OceanBridge.pushStatus('Script err: ' + (e.message || e));\n" +
+                    "  }\n" +
+                    "})();";
+            evalScript(webView, wrappedContent);
+        }
+
+        // 5. URL router for Classic / Beta modes
         if (!isDirect && url != null) {
             String action = actionFromUrl(url);
             if (action != null) {
-                bundleJs.append("    setTimeout(function(){\n");
-                bundleJs.append("      if (typeof window.__oceanDispatchMessage === 'function') {\n");
-                bundleJs.append("        window.__oceanDispatchMessage({ id: 'irctc', sender: 'android', beta: ")
-                        .append(isBeta).append(", msg: { type: ").append(JSONObject.quote(action)).append(", data: null } });\n");
-                bundleJs.append("      }\n");
-                bundleJs.append("    }, 700);\n");
+                String routeJs =
+                        "setTimeout(function(){" +
+                        "  if (typeof window.__oceanDispatchMessage === 'function') {" +
+                        "    window.__oceanDispatchMessage({ id: 'irctc', sender: 'android', beta: " + isBeta + ", msg: { type: " + JSONObject.quote(action) + ", data: null } });" +
+                        "  }" +
+                        "}, 800);";
+                evalScript(webView, routeJs);
             }
         }
-
-        bundleJs.append("  } catch (e) {\n");
-        bundleJs.append("    if (window.OceanBridge) window.OceanBridge.pushStatus('Inject err: ' + (e.message || e));\n");
-        bundleJs.append("  }\n");
-        bundleJs.append("})();");
-
-        final String finalScript = bundleJs.toString();
-        webView.post(() -> webView.evaluateJavascript(finalScript, null));
     }
 
     private String actionFromUrl(String url) {
