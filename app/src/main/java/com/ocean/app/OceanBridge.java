@@ -86,18 +86,47 @@ public class OceanBridge {
     @JavascriptInterface
     public void showQr(final String base64OrDataUrl) {
         activity.runOnUiThread(() -> {
+            if (base64OrDataUrl == null || base64OrDataUrl.trim().isEmpty()) return;
+            boolean nativeShown = false;
             try {
-                if (qrOverlay == null || ivQr == null || base64OrDataUrl == null) return;
-                String clean = base64OrDataUrl.contains(",")
-                        ? base64OrDataUrl.substring(base64OrDataUrl.indexOf(',') + 1)
-                        : base64OrDataUrl;
-                byte[] bytes = Base64.decode(clean, Base64.DEFAULT);
-                Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                if (bmp != null) {
-                    ivQr.setImageBitmap(bmp);
-                    qrOverlay.setVisibility(View.VISIBLE);
+                if (qrOverlay != null && ivQr != null) {
+                    String clean = base64OrDataUrl.contains(",")
+                            ? base64OrDataUrl.substring(base64OrDataUrl.indexOf(',') + 1)
+                            : base64OrDataUrl;
+                    byte[] bytes = Base64.decode(clean, Base64.DEFAULT);
+                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bmp != null) {
+                        ivQr.setImageBitmap(bmp);
+                        qrOverlay.bringToFront();
+                        qrOverlay.setVisibility(View.VISIBLE);
+                        nativeShown = true;
+                    }
                 }
             } catch (Exception ignored) {}
+
+            // Fallback in-page overlay on wvTarget so QR is always visible
+            if (!nativeShown && wvTarget != null) {
+                String src = base64OrDataUrl.startsWith("data:")
+                        ? base64OrDataUrl
+                        : "data:image/png;base64," + base64OrDataUrl;
+                String js =
+                        "(function(){" +
+                        "  var old = document.getElementById('ocean_android_qr_box');" +
+                        "  if (old) old.remove();" +
+                        "  var box = document.createElement('div');" +
+                        "  box.id = 'ocean_android_qr_box';" +
+                        "  box.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;background:#fff;padding:18px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.45);text-align:center;';" +
+                        "  var title = document.createElement('div');" +
+                        "  title.textContent = 'SCAN & PAY QR';" +
+                        "  title.style.cssText = 'font-weight:bold;color:#111;margin-bottom:10px;font-size:16px;';" +
+                        "  var img = document.createElement('img');" +
+                        "  img.src = " + JSONObject.quote(src) + ";" +
+                        "  img.style.cssText = 'width:240px;height:240px;display:block;margin:0 auto;';" +
+                        "  box.appendChild(title); box.appendChild(img);" +
+                        "  document.body.appendChild(box);" +
+                        "})();";
+                wvTarget.evaluateJavascript(js, null);
+            }
         });
     }
 
@@ -105,6 +134,12 @@ public class OceanBridge {
     public void hideQr() {
         activity.runOnUiThread(() -> {
             if (qrOverlay != null) qrOverlay.setVisibility(View.GONE);
+            if (wvTarget != null) {
+                wvTarget.evaluateJavascript(
+                        "var b=document.getElementById('ocean_android_qr_box');if(b)b.remove();",
+                        null
+                );
+            }
         });
     }
 
@@ -151,11 +186,19 @@ public class OceanBridge {
     public void startDirectHost(final String reqId, final String payloadJson) {
         activity.runOnUiThread(() -> {
             if (wvHost == null) {
+                pushStatus("Direct Host WebView missing");
                 finishDirectHost(reqId, "{\"ok\":false,\"error\":\"wvHost missing\"}");
                 return;
             }
-            String js = "window.__runAndroidDirectHost && window.__runAndroidDirectHost("
-                    + JSONObject.quote(reqId) + "," + payloadJson + ");";
+            String js =
+                    "(function(){" +
+                    "  if (typeof window.__runAndroidDirectHost === 'function') {" +
+                    "    window.__runAndroidDirectHost(" + JSONObject.quote(reqId) + "," + payloadJson + ");" +
+                    "  } else if (window.OceanBridge) {" +
+                    "    window.OceanBridge.pushStatus('Direct Host script not loaded');" +
+                    "    window.OceanBridge.finishDirectHost(" + JSONObject.quote(reqId) + ", JSON.stringify({ok:false,error:'Direct Host script not loaded'}));" +
+                    "  }" +
+                    "})();";
             wvHost.evaluateJavascript(js, null);
         });
     }
