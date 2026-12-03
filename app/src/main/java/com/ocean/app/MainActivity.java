@@ -57,10 +57,9 @@ public class MainActivity extends AppCompatActivity {
 
         configureWebView(wvUi, bridge, true);
         configureWebView(wvTarget, bridge, false);
-        configureWebView(wvHost, bridge, true);
+        configureWebView(wvHost, bridge, false);
 
-        wvHost.setWebViewClient(new WebViewClient());
-        wvHost.loadUrl("file:///android_asset/host/direct-host.html");
+        initDirectHostWebView(wvHost);
 
         wvTarget.setWebViewClient(new WebViewClient() {
             @Override
@@ -114,8 +113,71 @@ public class MainActivity extends AppCompatActivity {
         });
 
         btnHideQr.setOnClickListener(v -> {
-            if (qrOverlay != null) qrOverlay.setVisibility(View.GONE);
+            bridge.hideQr();
         });
+    }
+
+    private String readAssetWithFallback(String name) {
+        String s = readAssetText("inject/" + name);
+        if (s == null || s.trim().isEmpty()) {
+            s = readAssetText(name);
+        }
+        return s != null ? s : "";
+    }
+
+    private void initDirectHostWebView(WebView hostWebView) {
+        if (hostWebView == null) return;
+        hostWebView.setWebViewClient(new WebViewClient());
+
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><script>\n");
+        html.append(readAssetWithFallback("qr_flow_filelog.js")).append("\n");
+        html.append(readAssetWithFallback("phonepe_qr.js")).append("\n");
+        html.append(readAssetWithFallback("paytm_qr.js")).append("\n");
+        html.append(readAssetWithFallback("razorpay_upi.js")).append("\n");
+        html.append(readAssetWithFallback("ipay_qr.js")).append("\n");
+        html.append(
+            "window.oceanDirectHost = {\n" +
+            "  status: function(msg) { if (window.OceanBridge) window.OceanBridge.pushStatus(String(msg || '')); },\n" +
+            "  showQr: function(qr) { if (window.OceanBridge) window.OceanBridge.showQr(String(qr || '')); },\n" +
+            "  hideQr: function() { if (window.OceanBridge) window.OceanBridge.hideQr(); }\n" +
+            "};\n" +
+            "window.__runAndroidDirectHost = async function(reqId, payload) {\n" +
+            "  try {\n" +
+            "    var mode = String((payload && payload.mode) || 'phonepe').toLowerCase();\n" +
+            "    if (window.OceanBridge) window.OceanBridge.pushStatus('Direct Host: starting ' + mode + '...');\n" +
+            "    var TOK = (payload && payload.tokens) || {};\n" +
+            "    var wsUser = (payload && payload.wsUser) || '';\n" +
+            "    var clientTxnId = (payload && payload.clientTxnId) || '';\n" +
+            "    var Engine = typeof PhonePeQRHandlerJS !== 'undefined' ? PhonePeQRHandlerJS : null;\n" +
+            "    if (mode === 'paytm' && typeof PaytmQRHandlerJS !== 'undefined') Engine = PaytmQRHandlerJS;\n" +
+            "    if (mode === 'razorpay' && typeof RazorpayUPIHandlerJS !== 'undefined') Engine = RazorpayUPIHandlerJS;\n" +
+            "    if (mode === 'ipay' && typeof IpayQRHandlerJS !== 'undefined') Engine = IpayQRHandlerJS;\n" +
+            "    if (!Engine) throw new Error(mode + ' handler missing in Direct Host');\n" +
+            "    var opts = mode === 'razorpay' ? { vpa: (payload && payload.vpa) || '' } : undefined;\n" +
+            "    var engine = new Engine(wsUser, clientTxnId, TOK, function(m) {\n" +
+            "      if (window.OceanBridge) window.OceanBridge.pushStatus(String(m || ''));\n" +
+            "    }, opts);\n" +
+            "    var res = await engine.start_process();\n" +
+            "    if (window.OceanBridge) window.OceanBridge.finishDirectHost(reqId, JSON.stringify(res || { ok: false }));\n" +
+            "  } catch (e) {\n" +
+            "    var errMsg = (e && e.message) ? e.message : String(e);\n" +
+            "    if (window.OceanBridge) {\n" +
+            "      window.OceanBridge.pushStatus('Host err: ' + errMsg);\n" +
+            "      window.OceanBridge.finishDirectHost(reqId, JSON.stringify({ ok: false, error: errMsg }));\n" +
+            "    }\n" +
+            "  }\n" +
+            "};\n"
+        );
+        html.append("</script></body></html>");
+
+        hostWebView.loadDataWithBaseURL(
+                "https://www.wps.irctc.co.in/",
+                html.toString(),
+                "text/html",
+                "UTF-8",
+                null
+        );
     }
 
     @Override
@@ -173,47 +235,50 @@ public class MainActivity extends AppCompatActivity {
                 ? "__OCEAN_DIRECT_INJECTED__"
                 : (isBeta ? "__OCEAN_BETA_INJECTED__" : "__OCEAN_NGET_INJECTED__");
 
-        // 1. Token collector (exact software token-injector.js — no double hook)
-        evalScript(webView, readAssetText("inject/token-injector.js"));
+        evalScript(webView, readAssetWithFallback("token-injector.js"));
+        evalScript(webView, readAssetWithFallback("chrome-shim.js"));
 
-        // 2. Android Chrome Shim (storage + debuggerClick/Type + Direct Host bridge)
-        evalScript(webView, readAssetText("inject/chrome-shim.js"));
-
-        // 3. Direct mode setup (stale token clear + booking_direct + ewallet_direct + direct_book_boot)
         if (isDirect) {
-            String directPrep =
-                    "(function(){" +
-                    "  window.__OCEAN_DIRECT_BOOK__ = true;" +
-                    "  var loggedIn = Array.from(document.querySelectorAll('a.search_btn.loginText, a.loginText, a.search_btn, app-header a, label b')).some(function(el){" +
-                    "    var t = ((el.innerText || el.textContent || '') + '').replace(/\\s+/g, ' ').trim().toUpperCase();" +
-                    "    return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\\b/.test(t);" +
-                    "  });" +
-                    "  if (!loggedIn) {" +
-                    "    try { localStorage.removeItem('ir:tokens'); } catch(_) {}" +
-                    "    window.__OCEAN_LOGIN_OK__ = false;" +
-                    "  } else {" +
-                    "    window.__OCEAN_LOGIN_OK__ = true;" +
-                    "  }" +
-                    "})();";
-            evalScript(webView, directPrep);
-
-            String bookingDirect = readAssetText("inject/booking_direct.js");
-            if (bookingDirect != null) {
-                evalScript(webView, "if (typeof irctcDirectBookingJS === 'undefined') {\n" + bookingDirect + "\n}");
+            String bookingDirect = readAssetWithFallback("booking_direct.js");
+            if (bookingDirect.trim().isEmpty()) {
+                if (tvStatus != null) {
+                    runOnUiThread(() -> tvStatus.setText("ASSET MISSING: booking_direct.js"));
+                }
+                return;
             }
+            String ewalletDirect = readAssetWithFallback("ewallet_direct.js");
+            String directBoot = readAssetWithFallback("direct_book_boot.js");
 
-            String ewalletDirect = readAssetText("inject/ewallet_direct.js");
-            if (ewalletDirect != null) {
-                evalScript(webView, "if (typeof EwalletDirectHandlerJS === 'undefined') {\n" + ewalletDirect + "\n}");
-            }
+            String directBundle =
+                    "window.__OCEAN_DIRECT_BOOK__ = true;\n" +
+                    "if (!window.__OCEAN_DIRECT_LOADED__) {\n" +
+                    "  window.__OCEAN_DIRECT_LOADED__ = true;\n" +
+                    "  (function(){\n" +
+                    "    var loggedIn = Array.from(document.querySelectorAll('a.search_btn.loginText, a.loginText, a.search_btn, app-header a, label b')).some(function(el){\n" +
+                    "      var t = ((el.innerText || el.textContent || '') + '').replace(/\\s+/g, ' ').trim().toUpperCase();\n" +
+                    "      return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\\b/.test(t);\n" +
+                    "    });\n" +
+                    "    if (!loggedIn) {\n" +
+                    "      try { localStorage.removeItem('ir:tokens'); } catch(_) {}\n" +
+                    "      window.__OCEAN_LOGIN_OK__ = false;\n" +
+                    "    } else {\n" +
+                    "      window.__OCEAN_LOGIN_OK__ = true;\n" +
+                    "    }\n" +
+                    "  })();\n" +
+                    bookingDirect + "\n" +
+                    "  if (typeof irctcDirectBookingJS !== 'undefined') window.irctcDirectBookingJS = irctcDirectBookingJS;\n" +
+                    (!ewalletDirect.trim().isEmpty()
+                            ? ewalletDirect + "\n  if (typeof EwalletDirectHandlerJS !== 'undefined') window.EwalletDirectHandlerJS = EwalletDirectHandlerJS;\n"
+                            : "") +
+                    directBoot + "\n" +
+                    "}\n";
 
-            evalScript(webView, readAssetText("inject/direct_book_boot.js"));
+            evalScript(webView, directBundle);
         }
 
-        // 4. Content script (once per page, guarded by injectFlag — exact chrome-runner.js parity)
-        String contentFile = isBeta ? "inject/content_script_beta.js" : "inject/content_script.js";
-        String contentCode = readAssetText(contentFile);
-        if (contentCode != null && !contentCode.trim().isEmpty()) {
+        String contentFile = isBeta ? "content_script_beta.js" : "content_script.js";
+        String contentCode = readAssetWithFallback(contentFile);
+        if (!contentCode.trim().isEmpty()) {
             String wrappedContent =
                     "(function(){\n" +
                     "  if (window[" + JSONObject.quote(injectFlag) + "]) return;\n" +
@@ -229,7 +294,6 @@ public class MainActivity extends AppCompatActivity {
             evalScript(webView, wrappedContent);
         }
 
-        // 5. URL router for Classic / Beta modes
         if (!isDirect && url != null) {
             String action = actionFromUrl(url);
             if (action != null) {
