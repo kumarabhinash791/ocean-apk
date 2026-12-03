@@ -112,9 +112,7 @@ public class MainActivity extends AppCompatActivity {
             wvTarget.setVisibility(View.VISIBLE);
         });
 
-        btnHideQr.setOnClickListener(v -> {
-            bridge.hideQr();
-        });
+        btnHideQr.setOnClickListener(v -> bridge.hideQr());
     }
 
     private String readAssetWithFallback(String name) {
@@ -131,12 +129,85 @@ public class MainActivity extends AppCompatActivity {
 
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><script>\n");
+
+        // Native fetch bridge inside wvHost to bypass Android WebView CORS / Failed to fetch
+        html.append(
+            "window.__hostFetchPending = new Map();\n" +
+            "window.__onHostFetchDone = function(id, raw) {\n" +
+            "  var res = window.__hostFetchPending.get(id);\n" +
+            "  if (!res) return;\n" +
+            "  window.__hostFetchPending.delete(id);\n" +
+            "  try {\n" +
+            "    var obj = typeof raw === 'string' ? JSON.parse(raw) : raw;\n" +
+            "    if (obj.error && !obj.status) {\n" +
+            "      res.reject(new TypeError(obj.error));\n" +
+            "      return;\n" +
+            "    }\n" +
+            "    var hdrs = new Headers(obj.headers || {});\n" +
+            "    var st = Number(obj.status || 0);\n" +
+            "    var isOpaque = obj.opaque === true;\n" +
+            "    res.resolve({\n" +
+            "      ok: st >= 200 && st < 300,\n" +
+            "      status: isOpaque ? 0 : st,\n" +
+            "      statusText: String(st),\n" +
+            "      url: obj.finalUrl || '',\n" +
+            "      type: isOpaque ? 'opaqueredirect' : 'basic',\n" +
+            "      headers: hdrs,\n" +
+            "      text: async function() { return String(obj.body || ''); },\n" +
+            "      json: async function() { return JSON.parse(obj.body || '{}'); }\n" +
+            "    });\n" +
+            "  } catch (e) {\n" +
+            "    res.reject(e);\n" +
+            "  }\n" +
+            "};\n" +
+            "window.fetch = function(input, init) {\n" +
+            "  var url = typeof input === 'string' ? input : (input && input.url) || '';\n" +
+            "  var opts = init || {};\n" +
+            "  return new Promise(function(resolve, reject) {\n" +
+            "    if (!window.OceanBridge || typeof window.OceanBridge.sendHostFetch !== 'function') {\n" +
+            "      reject(new TypeError('OceanBridge.sendHostFetch missing'));\n" +
+            "      return;\n" +
+            "    }\n" +
+            "    var id = 'hf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);\n" +
+            "    window.__hostFetchPending.set(id, { resolve: resolve, reject: reject });\n" +
+            "    var bodyOut = '';\n" +
+            "    var contentTypeOverride = '';\n" +
+            "    if (opts.body instanceof FormData) {\n" +
+            "      var parts = [];\n" +
+            "      opts.body.forEach(function(v, k) {\n" +
+            "        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n" +
+            "      });\n" +
+            "      bodyOut = parts.join('&');\n" +
+            "      contentTypeOverride = 'application/x-www-form-urlencoded';\n" +
+            "    } else if (opts.body != null) {\n" +
+            "      bodyOut = String(opts.body);\n" +
+            "    }\n" +
+            "    var hdrObj = Object.assign({}, opts.headers || {});\n" +
+            "    if (contentTypeOverride && !hdrObj['Content-Type'] && !hdrObj['content-type']) {\n" +
+            "      hdrObj['Content-Type'] = contentTypeOverride;\n" +
+            "    }\n" +
+            "    var packet = JSON.stringify({\n" +
+            "      url: url,\n" +
+            "      method: opts.method || 'GET',\n" +
+            "      headers: hdrObj,\n" +
+            "      body: bodyOut,\n" +
+            "      redirect: opts.redirect || 'follow'\n" +
+            "    });\n" +
+            "    window.OceanBridge.sendHostFetch(id, packet);\n" +
+            "  });\n" +
+            "};\n"
+        );
+
         html.append(readAssetWithFallback("qr_flow_filelog.js")).append("\n");
         html.append(readAssetWithFallback("phonepe_qr.js")).append("\n");
         html.append(readAssetWithFallback("paytm_qr.js")).append("\n");
         html.append(readAssetWithFallback("razorpay_upi.js")).append("\n");
         html.append(readAssetWithFallback("ipay_qr.js")).append("\n");
+
         html.append(
+            "window.__oceanPushPanelStatus = function(msg) {\n" +
+            "  if (window.OceanBridge) window.OceanBridge.pushStatus(String(msg || ''));\n" +
+            "};\n" +
             "window.oceanDirectHost = {\n" +
             "  status: function(msg) { if (window.OceanBridge) window.OceanBridge.pushStatus(String(msg || '')); },\n" +
             "  showQr: function(qr) { if (window.OceanBridge) window.OceanBridge.showQr(String(qr || '')); },\n" +
@@ -154,7 +225,9 @@ public class MainActivity extends AppCompatActivity {
             "    if (mode === 'razorpay' && typeof RazorpayUPIHandlerJS !== 'undefined') Engine = RazorpayUPIHandlerJS;\n" +
             "    if (mode === 'ipay' && typeof IpayQRHandlerJS !== 'undefined') Engine = IpayQRHandlerJS;\n" +
             "    if (!Engine) throw new Error(mode + ' handler missing in Direct Host');\n" +
-            "    var opts = mode === 'razorpay' ? { vpa: (payload && payload.vpa) || '' } : undefined;\n" +
+            "    var opts = {};\n" +
+            "    if (payload && payload.vpa) opts.vpa = payload.vpa;\n" +
+            "    if (payload && payload.amount) opts.amount = payload.amount;\n" +
             "    var engine = new Engine(wsUser, clientTxnId, TOK, function(m) {\n" +
             "      if (window.OceanBridge) window.OceanBridge.pushStatus(String(m || ''));\n" +
             "    }, opts);\n" +
@@ -210,6 +283,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         if (isLocalFile) {
             settings.setAllowFileAccess(true);
             settings.setAllowFileAccessFromFileURLs(true);
