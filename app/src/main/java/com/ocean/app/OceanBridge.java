@@ -21,8 +21,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 
 public class OceanBridge {
     private final MainActivity activity;
@@ -84,46 +87,70 @@ public class OceanBridge {
     }
 
     @JavascriptInterface
-    public void showQr(final String base64OrDataUrl) {
+    public void showQr(final String qrData) {
         activity.runOnUiThread(() -> {
-            if (base64OrDataUrl == null || base64OrDataUrl.trim().isEmpty()) return;
-            boolean nativeShown = false;
+            if (qrData == null || qrData.trim().isEmpty()) {
+                pushStatus("QR empty mila");
+                return;
+            }
+            String trimmed = qrData.trim();
+            pushStatus("QR Ready — Scan & Pay");
+
             try {
-                if (qrOverlay != null && ivQr != null) {
-                    String clean = base64OrDataUrl.contains(",")
-                            ? base64OrDataUrl.substring(base64OrDataUrl.indexOf(',') + 1)
-                            : base64OrDataUrl;
+                if (qrOverlay != null && ivQr != null && !trimmed.startsWith("upi://") && !trimmed.startsWith("http")) {
+                    String clean = trimmed.contains(",")
+                            ? trimmed.substring(trimmed.indexOf(',') + 1)
+                            : trimmed;
                     byte[] bytes = Base64.decode(clean, Base64.DEFAULT);
                     Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                     if (bmp != null) {
                         ivQr.setImageBitmap(bmp);
                         qrOverlay.bringToFront();
                         qrOverlay.setVisibility(View.VISIBLE);
-                        nativeShown = true;
                     }
                 }
             } catch (Exception ignored) {}
 
-            // Fallback in-page overlay on wvTarget so QR is always visible
-            if (!nativeShown && wvTarget != null) {
-                String src = base64OrDataUrl.startsWith("data:")
-                        ? base64OrDataUrl
-                        : "data:image/png;base64," + base64OrDataUrl;
+            if (wvTarget != null) {
+                wvTarget.setVisibility(View.VISIBLE);
+                if (wvUi != null) wvUi.setVisibility(View.GONE);
+
+                String imgSrc;
+                if (trimmed.startsWith("data:image")) {
+                    imgSrc = trimmed;
+                } else if (trimmed.startsWith("upi://") || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    try {
+                        imgSrc = "https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="
+                                + URLEncoder.encode(trimmed, "UTF-8");
+                    } catch (Exception e) {
+                        imgSrc = trimmed;
+                    }
+                } else {
+                    imgSrc = "data:image/png;base64," + trimmed;
+                }
+
                 String js =
                         "(function(){" +
                         "  var old = document.getElementById('ocean_android_qr_box');" +
                         "  if (old) old.remove();" +
-                        "  var box = document.createElement('div');" +
-                        "  box.id = 'ocean_android_qr_box';" +
-                        "  box.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;background:#fff;padding:18px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.45);text-align:center;';" +
+                        "  var backdrop = document.createElement('div');" +
+                        "  backdrop.id = 'ocean_android_qr_box';" +
+                        "  backdrop.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;';" +
+                        "  var card = document.createElement('div');" +
+                        "  card.style.cssText = 'background:#fff;padding:20px;border-radius:14px;box-shadow:0 10px 35px rgba(0,0,0,0.5);text-align:center;max-width:300px;width:88%;';" +
                         "  var title = document.createElement('div');" +
                         "  title.textContent = 'SCAN & PAY QR';" +
-                        "  title.style.cssText = 'font-weight:bold;color:#111;margin-bottom:10px;font-size:16px;';" +
+                        "  title.style.cssText = 'font-weight:700;color:#111;margin-bottom:12px;font-size:16px;';" +
                         "  var img = document.createElement('img');" +
-                        "  img.src = " + JSONObject.quote(src) + ";" +
-                        "  img.style.cssText = 'width:240px;height:240px;display:block;margin:0 auto;';" +
-                        "  box.appendChild(title); box.appendChild(img);" +
-                        "  document.body.appendChild(box);" +
+                        "  img.src = " + JSONObject.quote(imgSrc) + ";" +
+                        "  img.style.cssText = 'width:240px;height:240px;display:block;margin:0 auto 14px auto;border:1px solid #eee;';" +
+                        "  var btn = document.createElement('button');" +
+                        "  btn.textContent = 'Close QR';" +
+                        "  btn.style.cssText = 'background:#e11d48;color:#fff;border:none;padding:8px 18px;border-radius:8px;font-weight:600;font-size:14px;';" +
+                        "  btn.onclick = function(){ backdrop.remove(); };" +
+                        "  card.appendChild(title); card.appendChild(img); card.appendChild(btn);" +
+                        "  backdrop.appendChild(card);" +
+                        "  document.body.appendChild(backdrop);" +
                         "})();";
                 wvTarget.evaluateJavascript(js, null);
             }
@@ -216,6 +243,129 @@ public class OceanBridge {
     @JavascriptInterface
     public void quitApp() {
         activity.runOnUiThread(activity::finish);
+    }
+
+    @JavascriptInterface
+    public void sendHostFetch(final String callId, final String requestJson) {
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                JSONObject req = new JSONObject(requestJson);
+                String urlStr = req.optString("url", "");
+                String method = req.optString("method", "GET");
+                String bodyStr = req.optString("body", "");
+                String redirectMode = req.optString("redirect", "follow");
+                JSONObject hdrs = req.optJSONObject("headers");
+
+                boolean manualRedirect = "manual".equalsIgnoreCase(redirectMode);
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setUseCaches(false);
+                conn.setInstanceFollowRedirects(!manualRedirect);
+
+                String liveCookie = CookieManager.getInstance().getCookie(urlStr);
+                if (liveCookie != null && !liveCookie.isEmpty()) {
+                    conn.setRequestProperty("Cookie", liveCookie);
+                }
+
+                if (hdrs != null) {
+                    Iterator<String> keys = hdrs.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        if (k == null || "cookie".equalsIgnoreCase(k) || "host".equalsIgnoreCase(k)) continue;
+                        String v = hdrs.optString(k, "");
+                        if (!v.isEmpty()) conn.setRequestProperty(k, v);
+                    }
+                }
+
+                if (("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)) && !bodyStr.isEmpty()) {
+                    conn.setDoOutput(true);
+                    byte[] outBytes = bodyStr.getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(outBytes);
+                    }
+                }
+
+                int code = conn.getResponseCode();
+                Map<String, List<String>> headerFields = conn.getHeaderFields();
+                if (headerFields != null) {
+                    for (Map.Entry<String, List<String>> entry : headerFields.entrySet()) {
+                        if (entry.getKey() != null && "Set-Cookie".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
+                            for (String sc : entry.getValue()) {
+                                if (sc != null && !sc.isEmpty()) {
+                                    CookieManager.getInstance().setCookie(urlStr, sc);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Follow cross-host redirects manually if redirect=follow (HttpURLConnection does not follow HTTP->HTTPS or host changes automatically)
+                int hops = 0;
+                while (!manualRedirect && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hops < 5) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) break;
+                    URL nextUrl = new URL(conn.getURL(), loc);
+                    conn.disconnect();
+                    conn = (HttpURLConnection) nextUrl.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(20000);
+                    conn.setInstanceFollowRedirects(false);
+                    String c2 = CookieManager.getInstance().getCookie(nextUrl.toString());
+                    if (c2 != null && !c2.isEmpty()) conn.setRequestProperty("Cookie", c2);
+                    code = conn.getResponseCode();
+                    hops++;
+                }
+
+                InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (is != null) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                    }
+                }
+
+                JSONObject outHeaders = new JSONObject();
+                for (int i = 1; ; i++) {
+                    String hk = conn.getHeaderFieldKey(i);
+                    String hv = conn.getHeaderField(i);
+                    if (hk == null && hv == null) break;
+                    if (hk != null && hv != null) outHeaders.put(hk.toLowerCase(), hv);
+                }
+
+                boolean isOpaque = manualRedirect && (code >= 300 && code < 400);
+                JSONObject res = new JSONObject();
+                res.put("status", code);
+                res.put("opaque", isOpaque);
+                res.put("finalUrl", conn.getURL() != null ? conn.getURL().toString() : urlStr);
+                res.put("headers", outHeaders);
+                res.put("body", sb.toString());
+
+                final String js = "window.__onHostFetchDone && window.__onHostFetchDone("
+                        + JSONObject.quote(callId) + "," + JSONObject.quote(res.toString()) + ");";
+                activity.runOnUiThread(() -> {
+                    if (wvHost != null) wvHost.evaluateJavascript(js, null);
+                });
+            } catch (Exception e) {
+                try {
+                    JSONObject err = new JSONObject();
+                    err.put("status", 0);
+                    err.put("error", e.getMessage() != null ? e.getMessage() : "Host fetch failed");
+                    final String js = "window.__onHostFetchDone && window.__onHostFetchDone("
+                            + JSONObject.quote(callId) + "," + JSONObject.quote(err.toString()) + ");";
+                    activity.runOnUiThread(() -> {
+                        if (wvHost != null) wvHost.evaluateJavascript(js, null);
+                    });
+                } catch (Exception ignored) {}
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     @JavascriptInterface
