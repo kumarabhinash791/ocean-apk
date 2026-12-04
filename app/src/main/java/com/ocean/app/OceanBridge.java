@@ -264,7 +264,7 @@ public class OceanBridge {
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(20000);
                 conn.setUseCaches(false);
-                conn.setInstanceFollowRedirects(!manualRedirect);
+                conn.setInstanceFollowRedirects(false);
 
                 String liveCookie = CookieManager.getInstance().getCookie(urlStr);
                 if (liveCookie != null && !liveCookie.isEmpty()) {
@@ -290,25 +290,14 @@ public class OceanBridge {
                 }
 
                 int code = conn.getResponseCode();
-                Map<String, List<String>> headerFields = conn.getHeaderFields();
-                if (headerFields != null) {
-                    for (Map.Entry<String, List<String>> entry : headerFields.entrySet()) {
-                        if (entry.getKey() != null && "Set-Cookie".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
-                            for (String sc : entry.getValue()) {
-                                if (sc != null && !sc.isEmpty()) {
-                                    CookieManager.getInstance().setCookie(urlStr, sc);
-                                }
-                            }
-                        }
-                    }
-                }
+                saveResponseCookies(conn, urlStr, null);
 
-                // Follow cross-host redirects manually if redirect=follow (HttpURLConnection does not follow HTTP->HTTPS or host changes automatically)
                 int hops = 0;
                 while (!manualRedirect && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hops < 5) {
                     String loc = conn.getHeaderField("Location");
                     if (loc == null || loc.isEmpty()) break;
                     URL nextUrl = new URL(conn.getURL(), loc);
+                    saveResponseCookies(conn, conn.getURL().toString(), nextUrl.toString());
                     conn.disconnect();
                     conn = (HttpURLConnection) nextUrl.openConnection();
                     conn.setRequestMethod("GET");
@@ -318,6 +307,7 @@ public class OceanBridge {
                     String c2 = CookieManager.getInstance().getCookie(nextUrl.toString());
                     if (c2 != null && !c2.isEmpty()) conn.setRequestProperty("Cookie", c2);
                     code = conn.getResponseCode();
+                    saveResponseCookies(conn, nextUrl.toString(), null);
                     hops++;
                 }
 
@@ -366,6 +356,28 @@ public class OceanBridge {
                 if (conn != null) conn.disconnect();
             }
         }).start();
+    }
+
+    private void saveResponseCookies(HttpURLConnection conn, String primaryUrl, String secondaryUrl) {
+        Map<String, List<String>> headerFields = conn.getHeaderFields();
+        if (headerFields == null) return;
+        boolean updated = false;
+        for (Map.Entry<String, List<String>> entry : headerFields.entrySet()) {
+            if (entry.getKey() != null && "Set-Cookie".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
+                for (String sc : entry.getValue()) {
+                    if (sc != null && !sc.isEmpty()) {
+                        if (primaryUrl != null) CookieManager.getInstance().setCookie(primaryUrl, sc);
+                        if (secondaryUrl != null) CookieManager.getInstance().setCookie(secondaryUrl, sc);
+                        updated = true;
+                    }
+                }
+            }
+        }
+        if (updated) {
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Exception ignored) {}
+        }
     }
 
     @JavascriptInterface
