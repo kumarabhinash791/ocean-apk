@@ -1,6 +1,7 @@
 /**
- * Station autocomplete (renderer). Loads ./stationlist.json
- * Box me sirf station CODE save hota hai (e.g. LTT) — list me Name - Code dikhta hai.
+ * Station autocomplete (renderer).
+ * Loads from OceanBridge.getStationsJson() first (100% reliable on Android WebView),
+ * with fetch() fallback for browser/desktop.
  */
 (function () {
   let parsedStations = [];
@@ -8,27 +9,50 @@
 
   async function loadStations() {
     if (loaded && parsedStations.length) return parsedStations;
-    const paths = ['./stationlist.json', '../stationlist.json', 'stationlist.json'];
     let json = null;
-    for (const p of paths) {
-      try {
-        const res = await fetch(p);
-        if (res.ok) {
-          json = await res.json();
-          if (Array.isArray(json) && json.length) break;
+
+    // 1. Native Android Bridge (bypasses file:// fetch & case-sensitivity issues)
+    try {
+      if (window.OceanBridge && typeof window.OceanBridge.getStationsJson === 'function') {
+        const raw = window.OceanBridge.getStationsJson();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length) {
+            json = parsed;
+          }
         }
-      } catch (_) {}
+      }
+    } catch (_) {}
+
+    // 2. Fallback fetch()
+    if (!Array.isArray(json) || !json.length) {
+      const paths = ['./stationlist.json', './StationsList.json', '../stationlist.json', 'stationlist.json'];
+      for (const p of paths) {
+        try {
+          const res = await fetch(p);
+          if (res.ok) {
+            const parsed = await res.json();
+            if (Array.isArray(parsed) && parsed.length) {
+              json = parsed;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
     }
+
     if (!Array.isArray(json)) {
-      throw new Error('stationlist.json load failed');
+      json = [];
     }
+
     parsedStations = json
       .map((item) => ({
         code: String(item.code || '').trim(),
         name: String(item.name || '').trim(),
       }))
       .filter((s) => s.code && s.name);
-    loaded = true;
+
+    loaded = parsedStations.length > 0;
     return parsedStations;
   }
 
@@ -188,7 +212,7 @@
           closeAllStationLists();
           openList = null;
           activeIndex = -1;
-          setTimeout(() => { selecting = false; }, 100);
+          setTimeout(() => { selecting = false; }, 120);
         };
 
         row.addEventListener('pointerdown', pickRow);
@@ -208,7 +232,10 @@
       if (openList && openList.isConnected) positionStationList(openList, input);
     };
 
-    input.addEventListener('input', () => {
+    input.addEventListener('input', async () => {
+      if (!parsedStations.length) {
+        await loadStations();
+      }
       const value = input.value;
       markValidity();
       if (!value.trim()) {
@@ -257,7 +284,10 @@
       }, 220);
     });
 
-    input.addEventListener('focus', () => {
+    input.addEventListener('focus', async () => {
+      if (!parsedStations.length) {
+        await loadStations();
+      }
       if (input.value.trim()) {
         showList(getStationMatches(input.value, 15));
       }
