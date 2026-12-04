@@ -208,6 +208,25 @@ public class OceanBridge {
     public String getActiveRunStorage() {
         return prefs.getString("active_run_storage", "{}");
     }
+        @JavascriptInterface
+    public String getStationsJson() {
+        String[] candidates = new String[]{
+                "ui/stationlist.json",
+                "ui/StationsList.json",
+                "ui/stationsList.json",
+                "stationlist.json",
+                "StationsList.json",
+                "stationsList.json"
+        };
+        for (String path : candidates) {
+            String txt = activity.readAssetText(path);
+            if (txt != null && txt.trim().startsWith("[")) {
+                return txt;
+            }
+        }
+        return "[]";
+    }
+
 
     @JavascriptInterface
     public void startDirectHost(final String reqId, final String payloadJson) {
