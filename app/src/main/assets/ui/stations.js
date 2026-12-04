@@ -8,10 +8,21 @@
 
   async function loadStations() {
     if (loaded && parsedStations.length) return parsedStations;
-    const res = await fetch('./stationlist.json');
-    if (!res.ok) throw new Error(`stationlist.json failed: ${res.status}`);
-    const json = await res.json();
-    parsedStations = (json || [])
+    const paths = ['./stationlist.json', '../stationlist.json', 'stationlist.json'];
+    let json = null;
+    for (const p of paths) {
+      try {
+        const res = await fetch(p);
+        if (res.ok) {
+          json = await res.json();
+          if (Array.isArray(json) && json.length) break;
+        }
+      } catch (_) {}
+    }
+    if (!Array.isArray(json)) {
+      throw new Error('stationlist.json load failed');
+    }
+    parsedStations = json
       .map((item) => ({
         code: String(item.code || '').trim(),
         name: String(item.name || '').trim(),
@@ -37,9 +48,7 @@
   }
 
   function findStationByCode(code) {
-    const c = String(code || '')
-      .trim()
-      .toUpperCase();
+    const c = String(code || '').trim().toUpperCase();
     if (!c) return null;
     return parsedStations.find((s) => s.code.toUpperCase() === c) || null;
   }
@@ -55,7 +64,7 @@
     return '';
   }
 
-  function getStationMatches(query, limit = 12) {
+  function getStationMatches(query, limit = 15) {
     const raw = (query || '').trim();
     if (!raw) return [];
     const q = stationCodeFromValue(raw) || raw.toUpperCase();
@@ -95,17 +104,19 @@
   function positionStationList(list, input) {
     const r = input.getBoundingClientRect();
     const gap = 4;
-    const maxH = Math.min(180, Math.max(100, window.innerHeight - r.bottom - 12));
+    const spaceBelow = window.innerHeight - r.bottom - 10;
+    const spaceAbove = r.top - 10;
+    const maxH = Math.min(210, Math.max(110, Math.max(spaceBelow, spaceAbove)));
     let top = r.bottom + gap;
-    if (r.bottom + maxH + 8 > window.innerHeight && r.top > maxH + 8) {
+    if (spaceBelow < 130 && spaceAbove > spaceBelow) {
       top = Math.max(8, r.top - maxH - gap);
     }
     list.style.position = 'fixed';
     list.style.left = `${Math.max(8, r.left)}px`;
     list.style.top = `${top}px`;
-    list.style.width = `${Math.max(160, r.width)}px`;
+    list.style.width = `${Math.max(180, r.width)}px`;
     list.style.maxHeight = `${maxH}px`;
-    list.style.zIndex = '10050';
+    list.style.zIndex = '2147483647';
   }
 
   function attachStationAutocomplete(input) {
@@ -115,6 +126,7 @@
 
     let activeIndex = -1;
     let openList = null;
+    let selecting = false;
 
     function setActive(items) {
       if (!items || !items.length) return;
@@ -138,6 +150,9 @@
       if (code) input.value = code;
       markValidity();
       input.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof updateAutoTicketName === 'function') {
+        try { updateAutoTicketName(); } catch (_) {}
+      }
     }
 
     function hideList() {
@@ -164,14 +179,21 @@
         row.textContent = match;
         row.dataset.stationLabel = match;
         row.setAttribute('role', 'option');
-        row.addEventListener('mousedown', (e) => {
+
+        const pickRow = (e) => {
+          selecting = true;
           e.preventDefault();
           e.stopPropagation();
           applyCodeValue(match);
           closeAllStationLists();
           openList = null;
           activeIndex = -1;
-        });
+          setTimeout(() => { selecting = false; }, 100);
+        };
+
+        row.addEventListener('pointerdown', pickRow);
+        row.addEventListener('mousedown', pickRow);
+        row.addEventListener('touchstart', pickRow, { passive: false });
         list.appendChild(row);
       }
 
@@ -193,7 +215,7 @@
         hideList();
         return;
       }
-      showList(getStationMatches(value, 12));
+      showList(getStationMatches(value, 15));
     });
 
     input.addEventListener('keydown', (e) => {
@@ -215,7 +237,10 @@
         e.stopPropagation();
         const idx = activeIndex >= 0 ? activeIndex : 0;
         const row = items[idx];
-        if (row) row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        if (row) {
+          applyCodeValue(row.dataset.stationLabel || row.textContent);
+          hideList();
+        }
       } else if (e.key === 'Escape') {
         e.preventDefault();
         hideList();
@@ -224,18 +249,17 @@
 
     input.addEventListener('blur', () => {
       setTimeout(() => {
+        if (selecting) return;
         hideList();
         const code = normalizeToStationCode(input.value);
         if (code) input.value = code;
         markValidity();
-      }, 150);
+      }, 220);
     });
 
     input.addEventListener('focus', () => {
-      const code = normalizeToStationCode(input.value);
-      if (code) input.value = code;
       if (input.value.trim()) {
-        showList(getStationMatches(input.value, 12));
+        showList(getStationMatches(input.value, 15));
       }
     });
 
@@ -245,7 +269,7 @@
       scrollParent.addEventListener(
         'scroll',
         () => {
-          hideList();
+          reposition();
         },
         true
       );
@@ -266,7 +290,7 @@
         if (el) attachStationAutocomplete(el);
       }
     );
-    document.addEventListener('mousedown', (e) => {
+    document.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.autocomplete-items')) return;
       if (
         e.target.closest(
@@ -277,27 +301,6 @@
       }
       closeAllStationLists();
     });
-    document.addEventListener(
-      'focusin',
-      (e) => {
-        const t = e.target;
-        if (!t || !t.id) {
-          if (t && !t.closest?.('.autocomplete-items') && !t.closest?.('.field-station')) {
-            closeAllStationLists();
-          }
-          return;
-        }
-        if (
-          t.id === 'from-station-input' ||
-          t.id === 'destination-station-input' ||
-          t.id === 'boarding-station-input'
-        ) {
-          return;
-        }
-        closeAllStationLists();
-      },
-      true
-    );
     return parsedStations.length;
   }
 
