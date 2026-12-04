@@ -51,6 +51,33 @@ function toast(message) {
   }, 1800);
 }
 
+function val(id) {
+  const el = document.getElementById(id);
+  return el ? el.value : '';
+}
+
+function setVal(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.value = value ?? '';
+}
+
+function defaultJourneyDateIso() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function ensureDefaultJourneyDate() {
+  const el = document.getElementById('journey-date');
+  if (!el) return;
+  if (!String(el.value || '').trim()) {
+    el.value = defaultJourneyDateIso();
+  }
+}
+
 function sanitizePassengerNameValue(raw) {
   return String(raw || '')
     .replace(/[^a-zA-Z\s]/g, '')
@@ -189,33 +216,6 @@ function writeBookOptions(opt) {
   setVal('journeyBackupGateway', o.backupGateway || '');
 }
 
-function val(id) {
-  const el = document.getElementById(id);
-  return el ? el.value : '';
-}
-
-function setVal(id, value) {
-  const el = document.getElementById(id);
-  if (el) el.value = value ?? '';
-}
-
-function defaultJourneyDateIso() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function ensureDefaultJourneyDate() {
-  const el = document.getElementById('journey-date');
-  if (!el) return;
-  if (!String(el.value || '').trim()) {
-    el.value = defaultJourneyDateIso();
-  }
-}
-
 function readPassengers() {
   const list = [];
   for (let i = 1; i <= 6; i += 1) {
@@ -244,18 +244,58 @@ function writePassengers(passengers) {
   }
 }
 
+function stationCodeShort(raw) {
+  if (window.OceanStations?.normalizeToStationCode) {
+    const c = window.OceanStations.normalizeToStationCode(raw);
+    if (c) return c;
+  }
+  const s = String(raw || '').trim();
+  if (!s) return '—';
+  const parts = s.split(' - ');
+  if (parts.length > 1) return parts[parts.length - 1].trim().toUpperCase();
+  if (/^[A-Z0-9]{2,5}$/i.test(s)) return s.toUpperCase();
+  return s.slice(0, 4).toUpperCase();
+}
+
+function setStationInput(id, raw) {
+  const code = stationCodeShort(raw);
+  setVal(id, code === '—' ? '' : code);
+}
+
+function buildAutoTicketName() {
+  const fromRaw = val('from-station-input');
+  const toRaw = val('destination-station-input');
+  const from = stationCodeShort(fromRaw);
+  const to = stationCodeShort(toRaw);
+  if (!fromRaw.trim() || !toRaw.trim() || from === '—' || to === '—') return '';
+  const namePart = val('passenger-name-1')
+    .trim()
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 6)
+    .toUpperCase();
+  return namePart ? `${from}_${to}_${namePart}` : `${from}_${to}`;
+}
+
+function updateAutoTicketName() {
+  const name = buildAutoTicketName();
+  if (name) setVal('journey-profile-name', name);
+}
+
 function collectJourneyPayload() {
   updateAutoTicketName();
+  const fromCode = stationCodeShort(val('from-station-input'));
+  const toCode = stationCodeShort(val('destination-station-input'));
+  const boardCode = stationCodeShort(val('boarding-station-input'));
   return {
     id: state.selectedJourneyId || undefined,
     name: buildAutoTicketName() || val('journey-profile-name') || 'Journey',
-    from: val('from-station-input'),
-    to: val('destination-station-input'),
+    from: fromCode === '—' ? '' : fromCode,
+    to: toCode === '—' ? '' : toCode,
     date: val('journey-date'),
-    trainNo: val('train-no'),
+    trainNo: val('train-no').trim(),
     class: val('journey-class-input'),
     quota: val('quota-input'),
-    boarding: val('boarding-station-input'),
+    boarding: boardCode === '—' ? '' : boardCode,
     availabilityCheck: 'A',
     slbooktime: val('slbooktime') || '10:59:59',
     acbooktime: val('acbooktime') || '09:59:59',
@@ -263,8 +303,8 @@ function collectJourneyPayload() {
     passengers: readPassengers(),
     infants: [],
     contact: {
-      mobile: val('mobileNumber'),
-      email: val('email'),
+      mobile: val('mobileNumber').trim(),
+      email: val('email').trim(),
     },
     options: readBookOptions(),
   };
@@ -352,90 +392,6 @@ function activateModalLocal(modalName) {
   });
   if (name === 'book') ensureDefaultJourneyDate();
   if (name === 'payment') syncVpaFieldVisibility();
-}
-
-async function refreshLists() {
-  const journeys = await window.ocean.listProfiles('journeys');
-  const credentials = await window.ocean.listProfiles('credentials');
-  const payments = await window.ocean.listProfiles('payments');
-
-  const activeCredentials = credentials.filter(
-    (c) => String(c.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
-  );
-  fillSelect('credentialSelect', activeCredentials, state.selectedCredentialId, (c) =>
-    c.username || c.name || 'Login'
-  );
-  fillSelect('paymentSelect', payments, state.selectedPaymentId, (p) =>
-    p.name || p.paymentMethod || 'Payment'
-  );
-  renderTicketsList(journeys);
-  renderAccountsList(credentials);
-  renderPaymentsList(payments);
-}
-
-function stationCodeShort(raw) {
-  if (window.OceanStations?.normalizeToStationCode) {
-    const c = window.OceanStations.normalizeToStationCode(raw);
-    if (c) return c;
-  }
-  const s = String(raw || '').trim();
-  if (!s) return '—';
-  const parts = s.split(' - ');
-  if (parts.length > 1) return parts[parts.length - 1].trim().toUpperCase();
-  if (s.length <= 5) return s.toUpperCase();
-  return s.slice(0, 4).toUpperCase();
-}
-
-function setStationInput(id, raw) {
-  const code = stationCodeShort(raw);
-  setVal(id, code === '—' ? '' : code);
-}
-
-function buildAutoTicketName() {
-  const fromRaw = val('from-station-input');
-  const toRaw = val('destination-station-input');
-  const from = stationCodeShort(fromRaw);
-  const to = stationCodeShort(toRaw);
-  if (!fromRaw.trim() || !toRaw.trim() || from === '—' || to === '—') return '';
-  const namePart = val('passenger-name-1')
-    .trim()
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .slice(0, 6)
-    .toUpperCase();
-  return namePart ? `${from}_${to}_${namePart}` : `${from}_${to}`;
-}
-
-function updateAutoTicketName() {
-  const name = buildAutoTicketName();
-  if (name) setVal('journey-profile-name', name);
-}
-
-function validateJourneyForm() {
-  const from = val('from-station-input').trim();
-  const to = val('destination-station-input').trim();
-  const date = val('journey-date').trim();
-  const train = val('train-no').trim();
-  const cls = val('journey-class-input').trim();
-  const quota = val('quota-input').trim();
-  const mobile = val('mobileNumber').trim();
-  const payId = val('paymentSelect').trim();
-  const p1name = val('passenger-name-1').trim();
-  const p1age = val('age-1').trim();
-
-  if (!from) return { ok: false, message: 'FROM station fill/select nahi kiya' };
-  if (!to) return { ok: false, message: 'TO station fill/select nahi kiya' };
-  if (!date) return { ok: false, message: 'DATE select nahi kiya' };
-  if (!train) return { ok: false, message: 'TRAIN number fill nahi kiya' };
-  if (!cls) return { ok: false, message: 'CLASS select nahi kiya' };
-  if (!quota) return { ok: false, message: 'QUOTA select nahi kiya' };
-  if (!p1name) return { ok: false, message: 'Passenger 1 NAME fill nahi kiya' };
-  const ageNum = Number(p1age);
-  if (!p1age || !/^\d{1,3}$/.test(p1age) || ageNum < 1 || ageNum > 125) {
-    return { ok: false, message: 'Passenger 1 AGE 1-125 fill karo' };
-  }
-  if (!/^\d{10}$/.test(mobile)) return { ok: false, message: 'MOBILE number 10 digit fill karo' };
-  if (!payId) return { ok: false, message: 'BANK / GATEWAY select nahi kiya' };
-  return { ok: true };
 }
 
 function formatTicketDate(iso) {
@@ -577,14 +533,61 @@ function renderHistory(items) {
   });
 }
 
+async function refreshLists() {
+  const journeys = await window.ocean.listProfiles('journeys');
+  const credentials = await window.ocean.listProfiles('credentials');
+  const payments = await window.ocean.listProfiles('payments');
+
+  const activeCredentials = credentials.filter(
+    (c) => String(c.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+  );
+  fillSelect('credentialSelect', activeCredentials, state.selectedCredentialId, (c) =>
+    c.username || c.name || 'Login'
+  );
+  fillSelect('paymentSelect', payments, state.selectedPaymentId, (p) =>
+    p.name || p.paymentMethod || 'Payment'
+  );
+  renderTicketsList(journeys);
+  renderAccountsList(credentials);
+  renderPaymentsList(payments);
+}
+
+function validateJourneyForm() {
+  const from = stationCodeShort(val('from-station-input'));
+  const to = stationCodeShort(val('destination-station-input'));
+  const date = val('journey-date').trim();
+  const train = val('train-no').trim();
+  const cls = val('journey-class-input').trim();
+  const quota = val('quota-input').trim();
+  const mobile = val('mobileNumber').trim();
+  const payId = val('paymentSelect').trim() || state.selectedPaymentId || '';
+  const p1name = val('passenger-name-1').trim();
+  const p1age = val('age-1').trim();
+
+  if (!from || from === '—') return { ok: false, message: 'FROM station fill/select nahi kiya' };
+  if (!to || to === '—') return { ok: false, message: 'TO station fill/select nahi kiya' };
+  if (!date) return { ok: false, message: 'DATE select nahi kiya' };
+  if (!train) return { ok: false, message: 'TRAIN number fill nahi kiya' };
+  if (!cls) return { ok: false, message: 'CLASS select nahi kiya' };
+  if (!quota) return { ok: false, message: 'QUOTA select nahi kiya' };
+  if (!p1name) return { ok: false, message: 'Passenger 1 NAME fill nahi kiya' };
+  const ageNum = Number(p1age);
+  if (!p1age || !/^\d{1,3}$/.test(p1age) || ageNum < 1 || ageNum > 125) {
+    return { ok: false, message: 'Passenger 1 AGE 1-125 fill karo' };
+  }
+  if (!/^\d{10}$/.test(mobile)) return { ok: false, message: 'MOBILE number 10 digit fill karo' };
+  if (!payId) return { ok: false, message: 'BANK / GATEWAY select nahi kiya' };
+  return { ok: true };
+}
+
 async function saveJourney() {
   const check = validateJourneyForm();
   if (!check.ok) {
     toast(check.message);
     return;
   }
-  const credId = val('credentialSelect');
-  const payId = val('paymentSelect');
+  const credId = val('credentialSelect') || state.selectedCredentialId || '';
+  const payId = val('paymentSelect') || state.selectedPaymentId || '';
   if (credId) state.selectedCredentialId = credId;
   if (payId) state.selectedPaymentId = payId;
   await window.ocean.setUiState({
@@ -593,8 +596,6 @@ async function saveJourney() {
   });
 
   const payload = collectJourneyPayload();
-  payload.from = stationCodeShort(payload.from);
-  payload.to = stationCodeShort(payload.to);
   const saved = await window.ocean.saveJourney(payload);
   state.selectedJourneyId = saved.id;
   await window.ocean.setUiState({ selectedJourneyId: saved.id });
@@ -738,8 +739,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (action === 'book-swap') {
       const a = val('from-station-input');
       const b = val('destination-station-input');
-      setVal('from-station-input', b);
-      setVal('destination-station-input', a);
+      setStationInput('from-station-input', b);
+      setStationInput('destination-station-input', a);
       updateAutoTicketName();
     } else if (action === 'ticket-open') {
       await window.ocean.openTicketPanel(btn.dataset.id);
