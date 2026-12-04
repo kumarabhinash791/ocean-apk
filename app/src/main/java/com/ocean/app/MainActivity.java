@@ -130,7 +130,6 @@ public class MainActivity extends AppCompatActivity {
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><script>\n");
 
-        // Native fetch bridge inside wvHost to bypass Android WebView CORS / Failed to fetch
         html.append(
             "window.__hostFetchPending = new Map();\n" +
             "window.__onHostFetchDone = function(id, raw) {\n" +
@@ -172,7 +171,10 @@ public class MainActivity extends AppCompatActivity {
             "    window.__hostFetchPending.set(id, { resolve: resolve, reject: reject });\n" +
             "    var bodyOut = '';\n" +
             "    var contentTypeOverride = '';\n" +
-            "    if (opts.body instanceof FormData) {\n" +
+            "    if (typeof URLSearchParams !== 'undefined' && opts.body instanceof URLSearchParams) {\n" +
+            "      bodyOut = opts.body.toString();\n" +
+            "      contentTypeOverride = 'application/x-www-form-urlencoded';\n" +
+            "    } else if (typeof FormData !== 'undefined' && opts.body instanceof FormData) {\n" +
             "      var parts = [];\n" +
             "      opts.body.forEach(function(v, k) {\n" +
             "        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n" +
@@ -182,7 +184,14 @@ public class MainActivity extends AppCompatActivity {
             "    } else if (opts.body != null) {\n" +
             "      bodyOut = String(opts.body);\n" +
             "    }\n" +
-            "    var hdrObj = Object.assign({}, opts.headers || {});\n" +
+            "    var hdrObj = {};\n" +
+            "    if (opts.headers) {\n" +
+            "      if (typeof Headers !== 'undefined' && opts.headers instanceof Headers) {\n" +
+            "        opts.headers.forEach(function(v, k) { hdrObj[k] = v; });\n" +
+            "      } else {\n" +
+            "        hdrObj = Object.assign({}, opts.headers);\n" +
+            "      }\n" +
+            "    }\n" +
             "    if (contentTypeOverride && !hdrObj['Content-Type'] && !hdrObj['content-type']) {\n" +
             "      hdrObj['Content-Type'] = contentTypeOverride;\n" +
             "    }\n" +
@@ -214,6 +223,7 @@ public class MainActivity extends AppCompatActivity {
             "  hideQr: function() { if (window.OceanBridge) window.OceanBridge.hideQr(); }\n" +
             "};\n" +
             "window.__runAndroidDirectHost = async function(reqId, payload) {\n" +
+            "  var lastLog = '';\n" +
             "  try {\n" +
             "    var mode = String((payload && payload.mode) || 'phonepe').toLowerCase();\n" +
             "    if (window.OceanBridge) window.OceanBridge.pushStatus('Direct Host: starting ' + mode + '...');\n" +
@@ -229,12 +239,21 @@ public class MainActivity extends AppCompatActivity {
             "    if (payload && payload.vpa) opts.vpa = payload.vpa;\n" +
             "    if (payload && payload.amount) opts.amount = payload.amount;\n" +
             "    var engine = new Engine(wsUser, clientTxnId, TOK, function(m) {\n" +
-            "      if (window.OceanBridge) window.OceanBridge.pushStatus(String(m || ''));\n" +
+            "      lastLog = String(m || '');\n" +
+            "      if (window.OceanBridge) window.OceanBridge.pushStatus(lastLog);\n" +
             "    }, opts);\n" +
             "    var res = await engine.start_process();\n" +
-            "    if (window.OceanBridge) window.OceanBridge.finishDirectHost(reqId, JSON.stringify(res || { ok: false }));\n" +
+            "    if (!res || res === false) {\n" +
+            "      var reason = lastLog || (mode + ' failed');\n" +
+            "      if (window.OceanBridge) {\n" +
+            "        window.OceanBridge.pushStatus(reason);\n" +
+            "        window.OceanBridge.finishDirectHost(reqId, JSON.stringify({ ok: false, error: reason }));\n" +
+            "      }\n" +
+            "      return;\n" +
+            "    }\n" +
+            "    if (window.OceanBridge) window.OceanBridge.finishDirectHost(reqId, JSON.stringify(res));\n" +
             "  } catch (e) {\n" +
-            "    var errMsg = (e && e.message) ? e.message : String(e);\n" +
+            "    var errMsg = (e && e.message) ? e.message : (lastLog || String(e));\n" +
             "    if (window.OceanBridge) {\n" +
             "      window.OceanBridge.pushStatus('Host err: ' + errMsg);\n" +
             "      window.OceanBridge.finishDirectHost(reqId, JSON.stringify({ ok: false, error: errMsg }));\n" +
