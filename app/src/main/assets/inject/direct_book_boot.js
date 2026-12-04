@@ -454,13 +454,15 @@
       } catch (_) {}
     }
 
+    const mergedTokens = Object.assign({}, readTokens(), api.TOK || {});
+
     if (payGate.mode === 'ewallet') {
       if (typeof EwalletDirectHandlerJS === 'undefined') {
         throw new Error('ewallet_direct.js missing');
       }
-      const ew = new EwalletDirectHandlerJS(allDetails.wsUser, clientTxnId, api.TOK, log, {
+      const ew = new EwalletDirectHandlerJS(allDetails.wsUser, clientTxnId, mergedTokens, log, {
         initData: injPayment.data || {},
-        csrf: api.TOK.csrf || '',
+        csrf: mergedTokens.csrf || '',
         waitMs: 11000,
       });
       const finalResult = await ew.start_process();
@@ -479,7 +481,7 @@
     log('Payment init OK — ' + payGate.label + '…');
     const hostResult = await window.__oceanNativeDirectBook({
       mode: payGate.mode,
-      tokens: api.TOK,
+      tokens: mergedTokens,
       wsUser: allDetails.wsUser,
       clientTxnId,
       amount: payAmount,
