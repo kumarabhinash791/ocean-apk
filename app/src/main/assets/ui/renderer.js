@@ -759,7 +759,7 @@ async function checkApkSeatAvailability() {
 
   const chosenQuota = document.querySelector('input[name="apk_search_quota"]:checked')?.value || 'TQ';
   if (seatBox) {
-    seatBox.textContent = 'Checking...';
+    seatBox.textContent = 'Auto checking...';
     seatBox.style.color = '#fbbf24';
   }
   if (fareBox) {
@@ -776,7 +776,7 @@ async function checkApkSeatAvailability() {
 
   let lastErr = 'Not Available';
 
-  for (let attempt = 1; attempt <= 4; attempt += 1) {
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
       let capB64 = '';
       if (hasNative) {
@@ -802,23 +802,8 @@ async function checkApkSeatAvailability() {
       }
 
       const solved = await solveApkCaptchaAuto(capB64);
-      let answer = solved.answer;
-
-      if (!answer && attempt === 1) {
-        const manualAns = window.prompt('OCR load nahi hua — IndianRail Captcha answer daalein:', '');
-        if (manualAns === null) {
-          if (seatBox) {
-            seatBox.textContent = 'Cancelled';
-            seatBox.style.color = '#f87171';
-          }
-          if (fareBox) fareBox.textContent = '—';
-          return;
-        }
-        answer = String(manualAns || '').trim();
-      }
-
-      if (!answer) {
-        lastErr = solved.err || 'Captcha empty';
+      if (!solved.answer) {
+        lastErr = solved.err || 'ErailOCR not loaded';
         break;
       }
 
@@ -828,7 +813,7 @@ async function checkApkSeatAvailability() {
           window.OceanBridge.fetchAvailabilityJson(
             JSON.stringify({
               step: 'availability',
-              captcha: answer,
+              captcha: solved.answer,
               trainNo: apkPickedTrain.trainNo,
               dt: apiDate,
               sourceStation: apkPickedTrain.boardCode,
@@ -843,7 +828,7 @@ async function checkApkSeatAvailability() {
         if (!avlRes.ok && !rawBody) throw new Error(avlRes.error || 'Availability HTTP error');
       } else {
         const params = new URLSearchParams({
-          inputCaptcha: answer,
+          inputCaptcha: solved.answer,
           inputPage: 'TBIS_CALL_FOR_FARE',
           trainNo: apkPickedTrain.trainNo,
           dt: apiDate,
@@ -869,7 +854,7 @@ async function checkApkSeatAvailability() {
       }
 
       const errMsg = String(data?.errorMessage || '').trim();
-      if (errMsg && /invalid captcha|wrong captcha|session/i.test(errMsg)) {
+      if (errMsg && /invalid captcha|wrong captcha|captcha not matched|session/i.test(errMsg)) {
         lastErr = errMsg;
         continue;
       }
@@ -911,6 +896,7 @@ async function checkApkSeatAvailability() {
     fareBox.style.color = '#94a3b8';
   }
 }
+
 
 async function openApkTrainSearch(ev) {
   if (ev) {
