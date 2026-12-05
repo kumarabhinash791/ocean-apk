@@ -226,6 +226,105 @@ public class OceanBridge {
         }
         return "[]";
     }
+    @JavascriptInterface
+    public String fetchAvailabilityJson(final String requestJson) {
+        HttpURLConnection conn = null;
+        try {
+            JSONObject req = new JSONObject(requestJson);
+            String step = req.optString("step", "captcha");
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+
+            if ("captcha".equals(step)) {
+                String homeUrl = "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en";
+                conn = (HttpURLConnection) new URL(homeUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+                String c0 = cm.getCookie(homeUrl);
+                if (c0 != null && !c0.isEmpty()) conn.setRequestProperty("Cookie", c0);
+                conn.getResponseCode();
+                saveResponseCookies(conn, homeUrl, "https://www.indianrail.gov.in/enquiry/");
+                conn.disconnect();
+
+                String capUrl = "https://www.indianrail.gov.in/enquiry/captchaDraw.png?" + System.currentTimeMillis();
+                conn = (HttpURLConnection) new URL(capUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+                conn.setRequestProperty("Referer", homeUrl);
+                String c1 = cm.getCookie(capUrl);
+                if (c1 != null && !c1.isEmpty()) conn.setRequestProperty("Cookie", c1);
+
+                int code = conn.getResponseCode();
+                saveResponseCookies(conn, capUrl, "https://www.indianrail.gov.in/enquiry/");
+                if (code != 200) {
+                    return "{\"ok\":false,\"error\":\"Captcha HTTP " + code + "\"}";
+                }
+                InputStream is = conn.getInputStream();
+                byte[] buf = new byte[8192];
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                int n;
+                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                JSONObject out = new JSONObject();
+                out.put("ok", true);
+                out.put("captchaBase64", b64);
+                return out.toString();
+            }
+
+            String apiUrl = "https://www.indianrail.gov.in/enquiry/CommonCaptcha?"
+                    + "inputCaptcha=" + URLEncoder.encode(req.optString("captcha", ""), "UTF-8")
+                    + "&inputPage=TBIS_CALL_FOR_FARE"
+                    + "&trainNo=" + URLEncoder.encode(req.optString("trainNo", ""), "UTF-8")
+                    + "&dt=" + URLEncoder.encode(req.optString("dt", ""), "UTF-8")
+                    + "&sourceStation=" + URLEncoder.encode(req.optString("sourceStation", ""), "UTF-8")
+                    + "&destinationStation=" + URLEncoder.encode(req.optString("destinationStation", ""), "UTF-8")
+                    + "&classc=" + URLEncoder.encode(req.optString("classc", ""), "UTF-8")
+                    + "&quota=" + URLEncoder.encode(req.optString("quota", "TQ"), "UTF-8")
+                    + "&traintype=" + URLEncoder.encode(req.optString("traintype", "EXP"), "UTF-8")
+                    + "&language=en&_=" + System.currentTimeMillis();
+
+            conn = (HttpURLConnection) new URL(apiUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+            conn.setRequestProperty("Referer", "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en");
+            conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");
+            String c2 = cm.getCookie(apiUrl);
+            if (c2 != null && !c2.isEmpty()) conn.setRequestProperty("Cookie", c2);
+
+            int code = conn.getResponseCode();
+            saveResponseCookies(conn, apiUrl, null);
+            InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+            StringBuilder sb = new StringBuilder();
+            if (is != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+            }
+            JSONObject out = new JSONObject();
+            out.put("ok", code >= 200 && code < 300);
+            out.put("status", code);
+            out.put("body", sb.toString());
+            return out.toString();
+        } catch (Exception e) {
+            try {
+                JSONObject err = new JSONObject();
+                err.put("ok", false);
+                err.put("error", e.getMessage() != null ? e.getMessage() : "Availability bridge failed");
+                return err.toString();
+            } catch (Exception ignored) {
+                return "{\"ok\":false,\"error\":\"Bridge error\"}";
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
 
 
     @JavascriptInterface
