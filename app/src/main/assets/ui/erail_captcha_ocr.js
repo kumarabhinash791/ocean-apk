@@ -74,17 +74,52 @@
       console.log("[ErailOCR] Model from IndexedDB cache:", cached.byteLength, "bytes");
       return cached;
     }
+
     console.log("[ErailOCR] Cache MISS — downloading from R2...");
-    const resp = await fetch(MODEL_URL, { cache: "no-store" });
-    if (!resp.ok) throw new Error("Erail OCR model download failed: HTTP " + resp.status);
-    const buf = await resp.arrayBuffer();
+    let buf = null;
+    let fetchErrMsg = "";
+
+    try {
+      const resp = await fetch(MODEL_URL, { cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      buf = await resp.arrayBuffer();
+    } catch (e) {
+      fetchErrMsg = String(e?.message || e || "Failed to fetch");
+    }
+
+    if (!buf && window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === "function") {
+      try {
+        const raw = window.OceanBridge.fetchAvailabilityJson(
+          JSON.stringify({ step: "getBase64", url: MODEL_URL })
+        );
+        const parsed = JSON.parse(raw || "{}");
+        if (parsed && parsed.ok && typeof parsed.base64 === "string" && parsed.base64.length > 0) {
+          const binStr = atob(parsed.base64);
+          const bytes = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i += 1) {
+            bytes[i] = binStr.charCodeAt(i);
+          }
+          buf = bytes.buffer;
+        } else if (parsed && parsed.error) {
+          fetchErrMsg = parsed.error;
+        }
+      } catch (bridgeErr) {
+        fetchErrMsg = String(bridgeErr?.message || bridgeErr);
+      }
+    }
+
+    if (!buf) {
+      throw new Error("Model download failed: " + (fetchErrMsg || "Unknown error"));
+    }
     if (buf.byteLength < MIN_MODEL_BYTES) {
       throw new Error("Erail OCR model incomplete: " + buf.byteLength + " bytes");
     }
+
     console.log("[ErailOCR] Downloaded", buf.byteLength, "bytes — caching...");
     await idbSet(MODEL_VERSION, buf);
     return buf;
   }
+
 
   async function init() {
     if (initPromise) return initPromise;
