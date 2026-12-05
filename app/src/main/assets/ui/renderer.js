@@ -35,20 +35,25 @@ const state = {
   ticketsSearch: '',
 };
 
-const SHELL = {
-  view: new URLSearchParams(window.location.search).get('view') || 'modal',
-  modal: new URLSearchParams(window.location.search).get('modal') || 'book',
-};
+let apkPickedTrain = null;
 
 function toast(message) {
-  const el = document.getElementById('toast');
-  if (!el) return;
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.style.cssText =
+      'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;padding:10px 14px;border-radius:10px;background:#111827;color:#fff;font-size:12px;border:1px solid rgba(167,139,250,0.5);';
+    document.body.appendChild(el);
+  }
   el.textContent = message;
   el.hidden = false;
+  el.style.display = 'block';
   clearTimeout(toast._t);
   toast._t = setTimeout(() => {
     el.hidden = true;
-  }, 1800);
+    el.style.display = 'none';
+  }, 2000);
 }
 
 function val(id) {
@@ -92,6 +97,42 @@ function sanitizePassengerAgeValue(raw) {
   return digits;
 }
 
+function stationCodeShort(raw) {
+  if (window.OceanStations?.normalizeToStationCode) {
+    const c = window.OceanStations.normalizeToStationCode(raw);
+    if (c) return c;
+  }
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const parts = s.split(' - ');
+  if (parts.length > 1) return parts[parts.length - 1].trim().toUpperCase();
+  const mParen = s.match(/\(([A-Z0-9]{2,5})\)\s*$/i);
+  if (mParen) return mParen[1].toUpperCase();
+  if (/^[A-Z0-9]{2,5}$/i.test(s)) return s.toUpperCase();
+  return s.slice(0, 4).toUpperCase();
+}
+
+function setStationInput(id, raw) {
+  setVal(id, stationCodeShort(raw));
+}
+
+function buildAutoTicketName() {
+  const from = stationCodeShort(val('from-station-input'));
+  const to = stationCodeShort(val('destination-station-input'));
+  if (!from || !to) return '';
+  const namePart = val('passenger-name-1')
+    .trim()
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 6)
+    .toUpperCase();
+  return namePart ? `${from}_${to}_${namePart}` : `${from}_${to}`;
+}
+
+function updateAutoTicketName() {
+  const name = buildAutoTicketName();
+  if (name) setVal('journey-profile-name', name);
+}
+
 function bindPassengerNameInput(el) {
   if (!el || el.dataset.oceanBound === '1') return;
   el.dataset.oceanBound = '1';
@@ -124,6 +165,16 @@ function wirePassengerFieldConstraints() {
   }
 }
 
+function syncPassengerVisibility() {
+  for (let i = 1; i <= 6; i += 1) {
+    const row = document.getElementById(`passenger-row-${i}`);
+    if (!row) continue;
+    row.classList.toggle('is-hidden', i > state.visiblePassengers);
+  }
+  const addBtn = document.getElementById('addPassengerBtn');
+  if (addBtn) addBtn.hidden = state.visiblePassengers >= 6;
+}
+
 function buildPassengerRows() {
   const root = document.getElementById('passengerRows');
   if (!root) return;
@@ -147,16 +198,6 @@ function buildPassengerRows() {
   }
   syncPassengerVisibility();
   wirePassengerFieldConstraints();
-}
-
-function syncPassengerVisibility() {
-  for (let i = 1; i <= 6; i += 1) {
-    const row = document.getElementById(`passenger-row-${i}`);
-    if (!row) continue;
-    row.classList.toggle('is-hidden', i > state.visiblePassengers);
-  }
-  const addBtn = document.getElementById('addPassengerBtn');
-  if (addBtn) addBtn.hidden = state.visiblePassengers >= 6;
 }
 
 function addPassengerRow() {
@@ -244,58 +285,18 @@ function writePassengers(passengers) {
   }
 }
 
-function stationCodeShort(raw) {
-  if (window.OceanStations?.normalizeToStationCode) {
-    const c = window.OceanStations.normalizeToStationCode(raw);
-    if (c) return c;
-  }
-  const s = String(raw || '').trim();
-  if (!s) return '—';
-  const parts = s.split(' - ');
-  if (parts.length > 1) return parts[parts.length - 1].trim().toUpperCase();
-  if (/^[A-Z0-9]{2,5}$/i.test(s)) return s.toUpperCase();
-  return s.slice(0, 4).toUpperCase();
-}
-
-function setStationInput(id, raw) {
-  const code = stationCodeShort(raw);
-  setVal(id, code === '—' ? '' : code);
-}
-
-function buildAutoTicketName() {
-  const fromRaw = val('from-station-input');
-  const toRaw = val('destination-station-input');
-  const from = stationCodeShort(fromRaw);
-  const to = stationCodeShort(toRaw);
-  if (!fromRaw.trim() || !toRaw.trim() || from === '—' || to === '—') return '';
-  const namePart = val('passenger-name-1')
-    .trim()
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .slice(0, 6)
-    .toUpperCase();
-  return namePart ? `${from}_${to}_${namePart}` : `${from}_${to}`;
-}
-
-function updateAutoTicketName() {
-  const name = buildAutoTicketName();
-  if (name) setVal('journey-profile-name', name);
-}
-
 function collectJourneyPayload() {
   updateAutoTicketName();
-  const fromCode = stationCodeShort(val('from-station-input'));
-  const toCode = stationCodeShort(val('destination-station-input'));
-  const boardCode = stationCodeShort(val('boarding-station-input'));
   return {
     id: state.selectedJourneyId || undefined,
     name: buildAutoTicketName() || val('journey-profile-name') || 'Journey',
-    from: fromCode === '—' ? '' : fromCode,
-    to: toCode === '—' ? '' : toCode,
+    from: stationCodeShort(val('from-station-input')),
+    to: stationCodeShort(val('destination-station-input')),
     date: val('journey-date'),
     trainNo: val('train-no').trim(),
     class: val('journey-class-input'),
     quota: val('quota-input'),
-    boarding: boardCode === '—' ? '' : boardCode,
+    boarding: stationCodeShort(val('boarding-station-input')),
     availabilityCheck: 'A',
     slbooktime: val('slbooktime') || '10:59:59',
     acbooktime: val('acbooktime') || '09:59:59',
@@ -420,8 +421,8 @@ function renderTicketsList(journeys) {
     row.innerHTML = `
       <span class="ticket-train">${trainNumberOnly(j.trainNo)}</span>
       <span class="ticket-name">${j.name || '—'}</span>
-      <span class="ticket-bold">${stationCodeShort(j.from)}</span>
-      <span class="ticket-bold">${stationCodeShort(j.to)}</span>
+      <span class="ticket-bold">${stationCodeShort(j.from) || '—'}</span>
+      <span class="ticket-bold">${stationCodeShort(j.to) || '—'}</span>
       <span class="ticket-bold">${formatTicketDate(j.date)}</span>
       <span class="ticket-bold">${j.quota || 'GN'}</span>
       <span class="ticket-bold">${j.class || '—'}</span>
@@ -467,7 +468,7 @@ function renderAccountsList(credentials) {
     statusBtn.textContent = status;
     statusBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      await window.ocean.setCredentialStatus(c.id, status === 'ACTIVE' ? 'DEACTIVE' : 'ACTIVE');
+      await window.ocean?.setCredentialStatus?.(c.id, status === 'ACTIVE' ? 'DEACTIVE' : 'ACTIVE');
       await refreshLists();
     });
 
@@ -478,7 +479,7 @@ function renderAccountsList(credentials) {
     delBtn.textContent = 'Delete';
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      await window.ocean.deleteProfile('credentials', c.id);
+      await window.ocean?.deleteProfile?.('credentials', c.id);
       if (state.selectedCredentialId === c.id) state.selectedCredentialId = null;
       await refreshLists();
     });
@@ -487,7 +488,7 @@ function renderAccountsList(credentials) {
     row.append(userSpan, passSpan, statusBtn, delWrap);
     row.addEventListener('click', async () => {
       state.selectedCredentialId = c.id;
-      await window.ocean.setUiState({ selectedCredentialId: c.id });
+      await window.ocean?.setUiState?.({ selectedCredentialId: c.id });
       await refreshLists();
     });
     list.appendChild(row);
@@ -511,7 +512,7 @@ function renderPaymentsList(payments) {
       setVal('backupPaymentMethod', p.backupPaymentMethod || '');
       setVal('vpa', p.vpa || '');
       syncVpaFieldVisibility();
-      await window.ocean.setUiState({ selectedPaymentId: p.id });
+      await window.ocean?.setUiState?.({ selectedPaymentId: p.id });
       await refreshLists();
     });
     list.appendChild(row);
@@ -534,6 +535,7 @@ function renderHistory(items) {
 }
 
 async function refreshLists() {
+  if (!window.ocean?.listProfiles) return;
   const journeys = await window.ocean.listProfiles('journeys');
   const credentials = await window.ocean.listProfiles('credentials');
   const payments = await window.ocean.listProfiles('payments');
@@ -564,8 +566,8 @@ function validateJourneyForm() {
   const p1name = val('passenger-name-1').trim();
   const p1age = val('age-1').trim();
 
-  if (!from || from === '—') return { ok: false, message: 'FROM station fill/select nahi kiya' };
-  if (!to || to === '—') return { ok: false, message: 'TO station fill/select nahi kiya' };
+  if (!from) return { ok: false, message: 'FROM station fill/select nahi kiya' };
+  if (!to) return { ok: false, message: 'TO station fill/select nahi kiya' };
   if (!date) return { ok: false, message: 'DATE select nahi kiya' };
   if (!train) return { ok: false, message: 'TRAIN number fill nahi kiya' };
   if (!cls) return { ok: false, message: 'CLASS select nahi kiya' };
@@ -590,7 +592,7 @@ async function saveJourney() {
   const payId = val('paymentSelect') || state.selectedPaymentId || '';
   if (credId) state.selectedCredentialId = credId;
   if (payId) state.selectedPaymentId = payId;
-  await window.ocean.setUiState({
+  await window.ocean?.setUiState?.({
     selectedCredentialId: state.selectedCredentialId,
     selectedPaymentId: state.selectedPaymentId,
   });
@@ -598,17 +600,17 @@ async function saveJourney() {
   const payload = collectJourneyPayload();
   const saved = await window.ocean.saveJourney(payload);
   state.selectedJourneyId = saved.id;
-  await window.ocean.setUiState({ selectedJourneyId: saved.id });
+  await window.ocean?.setUiState?.({ selectedJourneyId: saved.id });
   fillJourneyEditor(saved);
   toast(`Saved: ${saved.name}`);
   await refreshLists();
 }
 
 async function saveCredential() {
-  const username = val('irctc-login').trim();
-  const password = val('irctc-password');
+  const username = (val('irctc-login') || val('pdftool-login')).trim();
+  const password = val('irctc-password') || val('pdftool-password');
   if (!username) {
-    toast('Enter irctc ID');
+    toast('Enter ID');
     return;
   }
   if (!password) {
@@ -617,9 +619,11 @@ async function saveCredential() {
   }
   const saved = await window.ocean.saveCredential({ name: username, username, password });
   state.selectedCredentialId = saved.id;
-  await window.ocean.setUiState({ selectedCredentialId: saved.id });
+  await window.ocean?.setUiState?.({ selectedCredentialId: saved.id });
   setVal('irctc-login', '');
   setVal('irctc-password', '');
+  setVal('pdftool-login', '');
+  setVal('pdftool-password', '');
   toast(`Added: ${username}`);
   await refreshLists();
 }
@@ -638,7 +642,7 @@ async function savePayment() {
     vpa: paymentNeedsVpa(method) ? val('vpa').trim() : '',
   });
   state.selectedPaymentId = saved.id;
-  await window.ocean.setUiState({ selectedPaymentId: saved.id });
+  await window.ocean?.setUiState?.({ selectedPaymentId: saved.id });
   toast(`Saved: ${method}`);
   await refreshLists();
 }
@@ -657,12 +661,51 @@ async function startRun() {
     paymentId: payId,
     mode,
   });
-  if (!res.ok) {
-    toast(res.error || 'Launch failed');
+  if (!res?.ok) {
+    toast(res?.error || 'Launch failed');
   }
 }
 
-let apkPickedTrain = null;
+async function solveApkCaptchaAuto(capB64) {
+  if (!capB64) return { answer: '', err: 'Captcha empty' };
+  let ocrErr = '';
+
+  try {
+    if (window.ErailOCR && typeof window.ErailOCR.solveAnswer === 'function') {
+      if (!window.ErailOCR.ready && typeof window.ErailOCR.init === 'function') {
+        await window.ErailOCR.init();
+      }
+      const dataUrl = capB64.startsWith('data:image')
+        ? capB64
+        : `data:image/png;base64,${capB64}`;
+      const r = await window.ErailOCR.solveAnswer(dataUrl);
+      if (r && r.answer !== undefined && r.answer !== null && String(r.answer).trim() !== '') {
+        return { answer: String(r.answer).trim(), err: '' };
+      }
+    } else {
+      ocrErr = 'ErailOCR not loaded';
+    }
+  } catch (e) {
+    ocrErr = String(e?.message || e || 'OCR failed').slice(0, 40);
+  }
+
+  try {
+    const tc = await window.ocean?.getTrueCaptcha?.();
+    if (tc && tc.userId && tc.apiKey) {
+      const tcRes = await fetch('https://api.apitruecaptcha.org/one/gettext', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userid: tc.userId, apikey: tc.apiKey, data: capB64 }),
+      });
+      const tcJson = await tcRes.json();
+      if (tcJson && tcJson.result) {
+        return { answer: String(tcJson.result).trim(), err: '' };
+      }
+    }
+  } catch (_) {}
+
+  return { answer: '', err: ocrErr || 'OCR unavailable' };
+}
 
 function parseApkErailTrains(rawText, isoDate) {
   const parts = String(rawText || '').trim().split('^');
@@ -727,132 +770,146 @@ async function checkApkSeatAvailability() {
     fareBox.style.color = '#94a3b8';
   }
   if (applyBtn) {
-    applyBtn.textContent = `Apply ${apkPickedTrain.trainNo} · ${apkPickedTrain.classCode}`;
+    applyBtn.textContent = `Apply ${apkPickedTrain.classCode} (${chosenQuota})`;
   }
 
-  try {
-    const dParts = String(apkPickedTrain.date || '').split('-');
-    const apiDate = dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : apkPickedTrain.date;
+  const dParts = String(apkPickedTrain.date || '').split('-');
+  const apiDate = dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : apkPickedTrain.date;
+  const hasNative = Boolean(window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === 'function');
 
-    const homeResp = await fetch('https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en', {
-      credentials: 'include',
-    });
-    if (!homeResp.ok) {
-      throw new Error(`IR Session HTTP ${homeResp.status}`);
-    }
+  let lastErr = 'Not Available';
 
-    const capUrl = `https://www.indianrail.gov.in/enquiry/captchaDraw.png?${Date.now()}`;
-    const capResp = await fetch(capUrl, { credentials: 'include' });
-    if (!capResp.ok) {
-      throw new Error(`Captcha HTTP ${capResp.status}`);
-    }
-
-    const capBlob = await capResp.blob();
-    const capB64 = await new Promise((resolve) => {
-      const r = new FileReader();
-      r.onloadend = () => resolve(String(r.result || '').split(',')[1] || '');
-      r.readAsDataURL(capBlob);
-    });
-
-    let answer = '';
-    const tc = await window.ocean?.getTrueCaptcha?.();
-    if (tc && tc.userId && tc.apiKey && capB64) {
-      const tcRes = await fetch('https://api.apitruecaptcha.org/one/gettext', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userid: tc.userId, apikey: tc.apiKey, data: capB64 }),
-      });
-      const tcJson = await tcRes.json();
-      answer = String(tcJson?.result || '').trim();
-    }
-
-    if (!answer) {
-      const promptInput = window.prompt('IndianRail Captcha solve karein:', '');
-      if (promptInput === null) {
-        if (seatBox) {
-          seatBox.textContent = 'Cancelled';
-          seatBox.style.color = '#f87171';
-        }
-        if (fareBox) fareBox.textContent = '—';
-        return;
-      }
-      answer = String(promptInput || '').trim();
-    }
-
-    if (!answer) {
-      if (seatBox) {
-        seatBox.textContent = 'Captcha empty';
-        seatBox.style.color = '#fbbf24';
-      }
-      if (fareBox) fareBox.textContent = '—';
-      return;
-    }
-
-    const params = new URLSearchParams({
-      inputCaptcha: answer,
-      inputPage: 'TBIS_CALL_FOR_FARE',
-      trainNo: apkPickedTrain.trainNo,
-      dt: apiDate,
-      sourceStation: apkPickedTrain.boardCode,
-      destinationStation: apkPickedTrain.alightCode,
-      classc: apkPickedTrain.classCode,
-      quota: chosenQuota,
-      traintype: 'EXP',
-      language: 'en',
-      _: String(Date.now()),
-    });
-
-    const avlResp = await fetch(`https://www.indianrail.gov.in/enquiry/CommonCaptcha?${params.toString()}`, {
-      credentials: 'include',
-    });
-    const rawBody = await avlResp.text();
-    let data = {};
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
-      data = JSON.parse(rawBody);
-    } catch (_) {
-      throw new Error(rawBody.replace(/<[^>]+>/g, ' ').trim().slice(0, 50) || `HTTP ${avlResp.status}`);
-    }
+      let capB64 = '';
+      if (hasNative) {
+        const capRes = JSON.parse(
+          window.OceanBridge.fetchAvailabilityJson(JSON.stringify({ step: 'captcha' })) || '{}'
+        );
+        if (!capRes.ok) throw new Error(capRes.error || 'Captcha fetch failed');
+        capB64 = String(capRes.captchaBase64 || '');
+      } else {
+        await fetch('https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en', {
+          credentials: 'include',
+        });
+        const capResp = await fetch(`https://www.indianrail.gov.in/enquiry/captchaDraw.png?${Date.now()}_${attempt}`, {
+          credentials: 'include',
+        });
+        if (!capResp.ok) throw new Error(`Captcha HTTP ${capResp.status}`);
+        const capBlob = await capResp.blob();
+        capB64 = await new Promise((resolve) => {
+          const r = new FileReader();
+          r.onloadend = () => resolve(String(r.result || '').split(',')[1] || '');
+          r.readAsDataURL(capBlob);
+        });
+      }
 
-    let status = data?.errorMessage || 'Not Available';
-    let fare = data?.totalFare ?? data?.fare ?? '';
+      const solved = await solveApkCaptchaAuto(capB64);
+      if (!solved.answer) {
+        lastErr = solved.err || 'OCR unavailable';
+        break;
+      }
 
-    if (Array.isArray(data?.avlDayList) && data.avlDayList.length > 0) {
-      const hit = data.avlDayList.find((d) => d.availablityDate === apkPickedTrain.date) || data.avlDayList[0];
-      if (hit?.availablityStatus) status = hit.availablityStatus;
-      if ((fare === '' || fare == null) && hit?.totalFare != null) fare = hit.totalFare;
-    }
+      let rawBody = '';
+      if (hasNative) {
+        const avlRes = JSON.parse(
+          window.OceanBridge.fetchAvailabilityJson(
+            JSON.stringify({
+              step: 'availability',
+              captcha: solved.answer,
+              trainNo: apkPickedTrain.trainNo,
+              dt: apiDate,
+              sourceStation: apkPickedTrain.boardCode,
+              destinationStation: apkPickedTrain.alightCode,
+              classc: apkPickedTrain.classCode,
+              quota: chosenQuota,
+              traintype: 'EXP',
+            })
+          ) || '{}'
+        );
+        rawBody = String(avlRes.body || '');
+        if (!avlRes.ok && !rawBody) throw new Error(avlRes.error || 'Availability HTTP error');
+      } else {
+        const params = new URLSearchParams({
+          inputCaptcha: solved.answer,
+          inputPage: 'TBIS_CALL_FOR_FARE',
+          trainNo: apkPickedTrain.trainNo,
+          dt: apiDate,
+          sourceStation: apkPickedTrain.boardCode,
+          destinationStation: apkPickedTrain.alightCode,
+          classc: apkPickedTrain.classCode,
+          quota: chosenQuota,
+          traintype: 'EXP',
+          language: 'en',
+          _: String(Date.now()),
+        });
+        const avlResp = await fetch(`https://www.indianrail.gov.in/enquiry/CommonCaptcha?${params.toString()}`, {
+          credentials: 'include',
+        });
+        rawBody = await avlResp.text();
+      }
 
-    const up = String(status).toUpperCase();
-    if (seatBox) {
-      seatBox.textContent = status;
-      seatBox.style.color = up.includes('AVAILABLE')
-        ? '#4ade80'
-        : (up.includes('WL') || up.includes('RAC'))
-          ? '#fbbf24'
-          : '#f87171';
+      let data = {};
+      try {
+        data = JSON.parse(rawBody);
+      } catch (_) {
+        throw new Error(rawBody.replace(/<[^>]+>/g, ' ').trim().slice(0, 45) || 'Invalid response');
+      }
+
+      const errMsg = String(data?.errorMessage || '').trim();
+      if (errMsg && /invalid captcha|wrong captcha|session/i.test(errMsg)) {
+        lastErr = errMsg;
+        continue;
+      }
+
+      let status = errMsg || 'Not Available';
+      let fare = data?.totalFare ?? data?.fare ?? '';
+
+      if (Array.isArray(data?.avlDayList) && data.avlDayList.length > 0) {
+        const hit = data.avlDayList.find((d) => d.availablityDate === apkPickedTrain.date) || data.avlDayList[0];
+        if (hit?.availablityStatus) status = hit.availablityStatus;
+        if ((fare === '' || fare == null) && hit?.totalFare != null) fare = hit.totalFare;
+      }
+
+      const up = String(status).toUpperCase();
+      if (seatBox) {
+        seatBox.textContent = status;
+        seatBox.style.color = up.includes('AVAILABLE')
+          ? '#4ade80'
+          : (up.includes('WL') || up.includes('RAC'))
+            ? '#fbbf24'
+            : '#f87171';
+      }
+      if (fareBox) {
+        fareBox.textContent = fare !== '' && fare != null ? `Rs. ${fare}` : 'N/A';
+        fareBox.style.color = '#2dd4bf';
+      }
+      return;
+    } catch (e) {
+      lastErr = String(e?.message || 'Fetch error').slice(0, 45);
     }
-    if (fareBox) {
-      fareBox.textContent = fare !== '' && fare != null ? `Rs. ${fare}` : 'N/A';
-      fareBox.style.color = '#2dd4bf';
-    }
-  } catch (e) {
-    if (seatBox) {
-      seatBox.textContent = String(e?.message || 'Fetch error').slice(0, 50);
-      seatBox.style.color = '#f87171';
-    }
-    if (fareBox) {
-      fareBox.textContent = 'Error';
-      fareBox.style.color = '#f87171';
-    }
+  }
+
+  if (seatBox) {
+    seatBox.textContent = lastErr;
+    seatBox.style.color = '#f87171';
+  }
+  if (fareBox) {
+    fareBox.textContent = '—';
+    fareBox.style.color = '#94a3b8';
   }
 }
 
-
-async function openApkTrainSearch() {
+async function openApkTrainSearch(ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
   const from = stationCodeShort(val('from-station-input'));
   const to = stationCodeShort(val('destination-station-input'));
   const date = val('journey-date').trim();
-  if (!from || from === '—' || !to || to === '—' || !date) {
+
+  if (!from || !to || !date) {
     toast('Pehle FROM, TO aur DATE bharo');
     return;
   }
@@ -862,11 +919,20 @@ async function openApkTrainSearch() {
   const titleEl = document.getElementById('trainSearchTitle');
   const listEl = document.getElementById('trainSearchList');
   const actionBtn = document.getElementById('apkAvlSelectBtn');
+  const seatBox = document.getElementById('apkSeatStatusBox');
+  const fareBox = document.getElementById('apkFareBox');
   if (!modal || !listEl) return;
 
+  if (seatBox) {
+    seatBox.textContent = '—';
+    seatBox.style.color = '#e2e8f0';
+  }
+  if (fareBox) {
+    fareBox.textContent = '—';
+    fareBox.style.color = '#2dd4bf';
+  }
   if (actionBtn) {
-    actionBtn.textContent = 'Select a Class';
-    actionBtn.style.background = '#7c3aed';
+    actionBtn.textContent = 'Apply to Form';
     actionBtn.onclick = applyApkPickedTrainToForm;
   }
 
@@ -876,10 +942,19 @@ async function openApkTrainSearch() {
 
   try {
     const url = `https://erail.in/rail/getTrains.aspx?Station_From=${encodeURIComponent(from)}&Station_To=${encodeURIComponent(to)}&DataSource=0&Language=0&Cache=true`;
-    const resp = await fetch(url);
-    const txt = await resp.text();
-    const trains = parseApkErailTrains(txt, date);
+    let txt = '';
+    if (window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === 'function') {
+      const res = JSON.parse(
+        window.OceanBridge.fetchAvailabilityJson(JSON.stringify({ step: 'get', url })) || '{}'
+      );
+      if (res.ok && res.body) txt = res.body;
+    }
+    if (!txt) {
+      const resp = await fetch(url);
+      txt = await resp.text();
+    }
 
+    const trains = parseApkErailTrains(txt, date);
     if (!trains.length) {
       listEl.innerHTML = '<div style="padding:10px;color:#f87171;">Is date par koi train nahi mili.</div>';
       return;
@@ -888,9 +963,13 @@ async function openApkTrainSearch() {
     listEl.innerHTML = '';
     trains.forEach((tr) => {
       const card = document.createElement('div');
-      card.style.cssText = 'padding:10px;border:1px solid rgba(45,160,170,0.28);border-radius:10px;background:rgba(5,16,30,0.85);display:grid;gap:6px;';
+      card.style.cssText =
+        'padding:10px;border:1px solid rgba(45,160,170,0.28);border-radius:10px;background:rgba(5,16,30,0.85);display:grid;gap:6px;';
       const clsBtns = (tr.classes.length ? tr.classes : ['SL', '3A', '2A'])
-        .map((c) => `<button type="button" class="btn btn-sm btn-secondary apk-pick-cls" data-no="${tr.trainNo}" data-name="${tr.name}" data-from="${tr.boardCode}" data-to="${tr.alightCode}" data-cls="${c}">${c}</button>`)
+        .map(
+          (c) =>
+            `<button type="button" class="btn btn-sm btn-secondary apk-pick-cls" data-no="${tr.trainNo}" data-name="${tr.name}" data-from="${tr.boardCode}" data-to="${tr.alightCode}" data-cls="${c}">${c}</button>`
+        )
         .join(' ');
       card.innerHTML = `
         <div style="font-weight:700;color:#fff;font-size:12px;">${tr.trainNo} · ${tr.name}</div>
@@ -901,7 +980,9 @@ async function openApkTrainSearch() {
     });
 
     listEl.querySelectorAll('.apk-pick-cls').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         listEl.querySelectorAll('.apk-pick-cls').forEach((b) => {
           b.style.background = '';
           b.style.color = '';
@@ -931,55 +1012,56 @@ async function openApkTrainSearch() {
   }
 }
 
-
 document.addEventListener('DOMContentLoaded', async () => {
   buildPassengerRows();
   ensureDefaultJourneyDate();
   syncVpaFieldVisibility();
 
   try {
-    if (window.OceanStations) {
+    if (window.OceanStations?.initStationAutocomplete) {
       await window.OceanStations.initStationAutocomplete();
     }
   } catch (_) {}
 
-  const ui = await window.ocean.getUiState();
-  state.selectedJourneyId = ui.selectedJourneyId || null;
-  state.selectedCredentialId = ui.selectedCredentialId || null;
-  state.selectedPaymentId = ui.selectedPaymentId || null;
+  try {
+    const ui = (await window.ocean?.getUiState?.()) || {};
+    state.selectedJourneyId = ui.selectedJourneyId || null;
+    state.selectedCredentialId = ui.selectedCredentialId || null;
+    state.selectedPaymentId = ui.selectedPaymentId || null;
 
-  if (state.selectedJourneyId) {
-    const j = await window.ocean.getProfile({ kind: 'journeys', id: state.selectedJourneyId });
-    if (j) fillJourneyEditor(j);
-  }
-  if (state.selectedPaymentId) {
-    const p = await window.ocean.getProfile({ kind: 'payments', id: state.selectedPaymentId });
-    if (p) {
-      setVal('paymentMethod', p.paymentMethod || 'IRCUPIID');
-      setVal('backupPaymentMethod', p.backupPaymentMethod || '');
-      setVal('vpa', p.vpa || '');
-      syncVpaFieldVisibility();
+    if (state.selectedJourneyId) {
+      const j = await window.ocean?.getProfile?.({ kind: 'journeys', id: state.selectedJourneyId });
+      if (j) fillJourneyEditor(j);
     }
-  }
+    if (state.selectedPaymentId) {
+      const p = await window.ocean?.getProfile?.({ kind: 'payments', id: state.selectedPaymentId });
+      if (p) {
+        setVal('paymentMethod', p.paymentMethod || 'IRCUPIID');
+        setVal('backupPaymentMethod', p.backupPaymentMethod || '');
+        setVal('vpa', p.vpa || '');
+        syncVpaFieldVisibility();
+      }
+    }
 
-  await refreshLists();
-  const hist = await window.ocean.listHistory();
-  renderHistory(hist?.items || []);
+    await refreshLists();
+    const hist = await window.ocean?.listHistory?.();
+    renderHistory(hist?.items || []);
+  } catch (_) {}
 
-  document.getElementById('saveJourneyBtn')?.addEventListener('click', saveJourney);
-  document.getElementById('saveCredentialBtn')?.addEventListener('click', saveCredential);
-  document.getElementById('savePaymentBtn')?.addEventListener('click', savePayment);
-  document.getElementById('startRunBtn')?.addEventListener('click', startRun);
   document.getElementById('search-trains-btn')?.addEventListener('click', openApkTrainSearch);
   document.getElementById('closeTrainSearchBtn')?.addEventListener('click', () => {
     const modal = document.getElementById('trainSearchModal');
     if (modal) modal.style.display = 'none';
   });
+  document.getElementById('saveJourneyBtn')?.addEventListener('click', saveJourney);
+  document.getElementById('saveCredentialBtn')?.addEventListener('click', saveCredential);
+  document.getElementById('savePaymentBtn')?.addEventListener('click', savePayment);
+  document.getElementById('startRunBtn')?.addEventListener('click', startRun);
   document.getElementById('paymentMethod')?.addEventListener('change', syncVpaFieldVisibility);
 
   document.getElementById('deletePaymentBtn')?.addEventListener('click', async () => {
     if (!state.selectedPaymentId) return;
-    await window.ocean.deleteProfile('payments', state.selectedPaymentId);
+    await window.ocean?.deleteProfile?.('payments', state.selectedPaymentId);
     state.selectedPaymentId = null;
     await refreshLists();
     toast('Payment deleted');
@@ -989,7 +1071,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
-    if (action === 'book-open') {
+    if (action === 'search-trains') {
+      await openApkTrainSearch(e);
+    } else if (action === 'book-open') {
       clearJourneyEditor();
       activateModalLocal('book');
     } else if (action === 'open-tickets') {
@@ -1002,7 +1086,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       await refreshLists();
       activateModalLocal('payment');
     } else if (action === 'open-history') {
-      const h = await window.ocean.listHistory();
+      const h = await window.ocean?.listHistory?.();
       renderHistory(h?.items || []);
       activateModalLocal('history');
     } else if (action === 'add-passenger') {
@@ -1018,19 +1102,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       setStationInput('destination-station-input', a);
       updateAutoTicketName();
     } else if (action === 'ticket-open') {
-      await window.ocean.openTicketPanel(btn.dataset.id);
+      await window.ocean?.openTicketPanel?.(btn.dataset.id);
     } else if (action === 'ticket-edit') {
-      const j = await window.ocean.getProfile({ kind: 'journeys', id: btn.dataset.id });
+      const j = await window.ocean?.getProfile?.({ kind: 'journeys', id: btn.dataset.id });
       if (j) {
         fillJourneyEditor(j);
         activateModalLocal('book');
       }
     } else if (action === 'ticket-delete') {
-      await window.ocean.deleteProfile('journeys', btn.dataset.id);
+      await window.ocean?.deleteProfile?.('journeys', btn.dataset.id);
       if (state.selectedJourneyId === btn.dataset.id) clearJourneyEditor();
       await refreshLists();
     } else if (action === 'history-clear') {
-      await window.ocean.clearHistory();
+      await window.ocean?.clearHistory?.();
       renderHistory([]);
     }
   });

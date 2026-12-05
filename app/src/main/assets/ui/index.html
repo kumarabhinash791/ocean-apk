@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' file: https: http:; script-src 'self' file: 'unsafe-inline'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob: https: http:;"
+      content="default-src 'self' file: https: http: data: blob:; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob: https: http:; connect-src 'self' file: https: http: data: blob:;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OCEAN</title>
@@ -312,12 +312,13 @@
         <div id="trainSearchList" style="display:grid;gap:8px;"></div>
       </div>
 
-
       <div id="toast" class="toast" hidden></div>
     </div>
 
     <script src="./android-ui-bridge.js"></script>
     <script src="./stations.js"></script>
+    <script src="./ocr/ort.min.js"></script>
+    <script src="./ocr/erail_captcha_ocr.js"></script>
     <script src="./renderer.js"></script>
   </body>
 </html>
