@@ -668,7 +668,6 @@ async function startRun() {
 
 async function solveApkCaptchaAuto(capB64) {
   if (!capB64) return { answer: '', err: 'Captcha empty' };
-  let ocrErr = '';
 
   try {
     if (window.ErailOCR && typeof window.ErailOCR.solveAnswer === 'function') {
@@ -682,11 +681,9 @@ async function solveApkCaptchaAuto(capB64) {
       if (r && r.answer !== undefined && r.answer !== null && String(r.answer).trim() !== '') {
         return { answer: String(r.answer).trim(), err: '' };
       }
-    } else {
-      ocrErr = 'ErailOCR not loaded';
     }
   } catch (e) {
-    ocrErr = String(e?.message || e || 'OCR failed').slice(0, 40);
+    return { answer: '', err: String(e?.message || e || 'OCR failed').slice(0, 40) };
   }
 
   try {
@@ -704,7 +701,7 @@ async function solveApkCaptchaAuto(capB64) {
     }
   } catch (_) {}
 
-  return { answer: '', err: ocrErr || 'OCR unavailable' };
+  return { answer: '', err: 'ErailOCR not loaded' };
 }
 
 function parseApkErailTrains(rawText, isoDate) {
@@ -779,7 +776,7 @@ async function checkApkSeatAvailability() {
 
   let lastErr = 'Not Available';
 
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
     try {
       let capB64 = '';
       if (hasNative) {
@@ -805,8 +802,23 @@ async function checkApkSeatAvailability() {
       }
 
       const solved = await solveApkCaptchaAuto(capB64);
-      if (!solved.answer) {
-        lastErr = solved.err || 'OCR unavailable';
+      let answer = solved.answer;
+
+      if (!answer && attempt === 1) {
+        const manualAns = window.prompt('OCR load nahi hua — IndianRail Captcha answer daalein:', '');
+        if (manualAns === null) {
+          if (seatBox) {
+            seatBox.textContent = 'Cancelled';
+            seatBox.style.color = '#f87171';
+          }
+          if (fareBox) fareBox.textContent = '—';
+          return;
+        }
+        answer = String(manualAns || '').trim();
+      }
+
+      if (!answer) {
+        lastErr = solved.err || 'Captcha empty';
         break;
       }
 
@@ -816,7 +828,7 @@ async function checkApkSeatAvailability() {
           window.OceanBridge.fetchAvailabilityJson(
             JSON.stringify({
               step: 'availability',
-              captcha: solved.answer,
+              captcha: answer,
               trainNo: apkPickedTrain.trainNo,
               dt: apiDate,
               sourceStation: apkPickedTrain.boardCode,
@@ -831,7 +843,7 @@ async function checkApkSeatAvailability() {
         if (!avlRes.ok && !rawBody) throw new Error(avlRes.error || 'Availability HTTP error');
       } else {
         const params = new URLSearchParams({
-          inputCaptcha: solved.answer,
+          inputCaptcha: answer,
           inputPage: 'TBIS_CALL_FOR_FARE',
           trainNo: apkPickedTrain.trainNo,
           dt: apiDate,
