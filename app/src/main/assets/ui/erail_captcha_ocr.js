@@ -93,11 +93,7 @@
         throw new Error("onnxruntime-web (ort) not loaded before erail_captcha_ocr.js");
       }
       try {
-        if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL) {
-          ort.env.wasm.wasmPaths = chrome.runtime.getURL("ocr/");
-        } else {
-          ort.env.wasm.wasmPaths = new URL("ocr/", window.location.href).href;
-        }
+        ort.env.wasm.wasmPaths = new URL("./", window.location.href).href;
       } catch (_) {}
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
