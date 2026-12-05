@@ -48,6 +48,7 @@
                 <span>DATE</span>
                 <input type="date" id="journey-date" name="journey-date" />
               </label>
+              <button type="button" id="search-trains-btn" class="btn btn-primary" data-action="search-trains">Search</button>
             </div>
 
             <div class="book-train-row">
@@ -282,6 +283,35 @@
           </section>
         </div>
       </form>
+
+      <div id="trainSearchModal" style="display:none;position:fixed;inset:12px;z-index:20000;background:#071426;border:1px solid rgba(45,160,170,0.45);border-radius:14px;padding:12px;color:#e8eef5;overflow:auto;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <strong id="trainSearchTitle" style="color:#2dd4bf;font-size:14px;">Trains</strong>
+          <button type="button" id="closeTrainSearchBtn" class="btn btn-sm btn-secondary">Close</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:12px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span>Quota:</span>
+            <label><input type="radio" name="apk_search_quota" value="GN" /> GN</label>
+            <label><input type="radio" name="apk_search_quota" value="TQ" checked /> TQ</label>
+            <label><input type="radio" name="apk_search_quota" value="PT" /> PT</label>
+          </div>
+          <button type="button" id="apkAvlSelectBtn" class="btn btn-sm btn-primary">Apply to Form</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;font-size:12px;">
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(5,16,30,0.85);border:1px solid rgba(45,160,170,0.3);">
+            <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Seat Status</div>
+            <div id="apkSeatStatusBox" style="font-weight:700;color:#e2e8f0;margin-top:2px;">—</div>
+          </div>
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(5,16,30,0.85);border:1px solid rgba(45,160,170,0.3);">
+            <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Fare</div>
+            <div id="apkFareBox" style="font-weight:700;color:#2dd4bf;margin-top:2px;">—</div>
+          </div>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">Class par tap = Seat &amp; Fare check · Apply to Form = Form fill</div>
+        <div id="trainSearchList" style="display:grid;gap:8px;"></div>
+      </div>
+
 
       <div id="toast" class="toast" hidden></div>
     </div>
