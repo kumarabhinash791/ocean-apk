@@ -662,6 +662,276 @@ async function startRun() {
   }
 }
 
+let apkPickedTrain = null;
+
+function parseApkErailTrains(rawText, isoDate) {
+  const parts = String(rawText || '').trim().split('^');
+  const dObj = isoDate ? new Date(`${isoDate}T12:00:00`) : null;
+  const dow = dObj && !Number.isNaN(dObj.getTime()) ? (dObj.getDay() + 6) % 7 : -1;
+  const out = [];
+
+  for (const rec of parts.slice(1)) {
+    const row = rec.trim();
+    if (!row) continue;
+    const f = row.split('~');
+    if (f.length < 12) continue;
+    const trainNo = (f[0] || '').trim();
+    const name = (f[1] || '').trim();
+    const boardCode = (f[7] || '').trim();
+    const alightCode = (f[9] || '').trim();
+    const depart = (f[10] || '').trim().replace(/\./g, ':');
+    const arrive = (f[11] || '').trim().replace(/\./g, ':');
+    const daysBits = f.length > 13 && /^[01]{7}$/.test(f[13] || '') ? f[13] : '';
+    if (dow >= 0 && daysBits && daysBits[dow] !== '1') continue;
+
+    const classes = [...new Set((row.match(/\b(1A|2A|3A|3E|SL|2S|CC|FC)\b/g) || []))];
+    if (trainNo && name) {
+      out.push({ trainNo, name, boardCode, alightCode, depart, arrive, classes });
+    }
+  }
+  return out;
+}
+
+function applyApkPickedTrainToForm() {
+  if (!apkPickedTrain) {
+    toast('Pehle koi class select karo');
+    return;
+  }
+  const chosenQuota = document.querySelector('input[name="apk_search_quota"]:checked')?.value || 'TQ';
+  setVal('train-no', `${apkPickedTrain.trainNo} - ${apkPickedTrain.name}`);
+  const clsSel = document.getElementById('journey-class-input');
+  if (clsSel && apkPickedTrain.classCode) clsSel.value = apkPickedTrain.classCode;
+  const qSel = document.getElementById('quota-input');
+  if (qSel) qSel.value = chosenQuota;
+  if (apkPickedTrain.boardCode) setStationInput('from-station-input', apkPickedTrain.boardCode);
+  if (apkPickedTrain.alightCode) setStationInput('destination-station-input', apkPickedTrain.alightCode);
+  updateAutoTicketName();
+  const modal = document.getElementById('trainSearchModal');
+  if (modal) modal.style.display = 'none';
+  toast(`Applied: ${apkPickedTrain.trainNo} (${apkPickedTrain.classCode} · ${chosenQuota})`);
+}
+
+async function checkApkSeatAvailability() {
+  const seatBox = document.getElementById('apkSeatStatusBox');
+  const fareBox = document.getElementById('apkFareBox');
+  const applyBtn = document.getElementById('apkAvlSelectBtn');
+  if (!apkPickedTrain) return;
+
+  const chosenQuota = document.querySelector('input[name="apk_search_quota"]:checked')?.value || 'TQ';
+  if (seatBox) {
+    seatBox.textContent = 'Checking...';
+    seatBox.style.color = '#fbbf24';
+  }
+  if (fareBox) {
+    fareBox.textContent = 'Checking...';
+    fareBox.style.color = '#94a3b8';
+  }
+  if (applyBtn) {
+    applyBtn.textContent = `Apply ${apkPickedTrain.trainNo} · ${apkPickedTrain.classCode}`;
+  }
+
+  try {
+    const dParts = String(apkPickedTrain.date || '').split('-');
+    const apiDate = dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : apkPickedTrain.date;
+
+    const homeResp = await fetch('https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en', {
+      credentials: 'include',
+    });
+    if (!homeResp.ok) {
+      throw new Error(`IR Session HTTP ${homeResp.status}`);
+    }
+
+    const capUrl = `https://www.indianrail.gov.in/enquiry/captchaDraw.png?${Date.now()}`;
+    const capResp = await fetch(capUrl, { credentials: 'include' });
+    if (!capResp.ok) {
+      throw new Error(`Captcha HTTP ${capResp.status}`);
+    }
+
+    const capBlob = await capResp.blob();
+    const capB64 = await new Promise((resolve) => {
+      const r = new FileReader();
+      r.onloadend = () => resolve(String(r.result || '').split(',')[1] || '');
+      r.readAsDataURL(capBlob);
+    });
+
+    let answer = '';
+    const tc = await window.ocean?.getTrueCaptcha?.();
+    if (tc && tc.userId && tc.apiKey && capB64) {
+      const tcRes = await fetch('https://api.apitruecaptcha.org/one/gettext', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userid: tc.userId, apikey: tc.apiKey, data: capB64 }),
+      });
+      const tcJson = await tcRes.json();
+      answer = String(tcJson?.result || '').trim();
+    }
+
+    if (!answer) {
+      const promptInput = window.prompt('IndianRail Captcha solve karein:', '');
+      if (promptInput === null) {
+        if (seatBox) {
+          seatBox.textContent = 'Cancelled';
+          seatBox.style.color = '#f87171';
+        }
+        if (fareBox) fareBox.textContent = '—';
+        return;
+      }
+      answer = String(promptInput || '').trim();
+    }
+
+    if (!answer) {
+      if (seatBox) {
+        seatBox.textContent = 'Captcha empty';
+        seatBox.style.color = '#fbbf24';
+      }
+      if (fareBox) fareBox.textContent = '—';
+      return;
+    }
+
+    const params = new URLSearchParams({
+      inputCaptcha: answer,
+      inputPage: 'TBIS_CALL_FOR_FARE',
+      trainNo: apkPickedTrain.trainNo,
+      dt: apiDate,
+      sourceStation: apkPickedTrain.boardCode,
+      destinationStation: apkPickedTrain.alightCode,
+      classc: apkPickedTrain.classCode,
+      quota: chosenQuota,
+      traintype: 'EXP',
+      language: 'en',
+      _: String(Date.now()),
+    });
+
+    const avlResp = await fetch(`https://www.indianrail.gov.in/enquiry/CommonCaptcha?${params.toString()}`, {
+      credentials: 'include',
+    });
+    const rawBody = await avlResp.text();
+    let data = {};
+    try {
+      data = JSON.parse(rawBody);
+    } catch (_) {
+      throw new Error(rawBody.replace(/<[^>]+>/g, ' ').trim().slice(0, 50) || `HTTP ${avlResp.status}`);
+    }
+
+    let status = data?.errorMessage || 'Not Available';
+    let fare = data?.totalFare ?? data?.fare ?? '';
+
+    if (Array.isArray(data?.avlDayList) && data.avlDayList.length > 0) {
+      const hit = data.avlDayList.find((d) => d.availablityDate === apkPickedTrain.date) || data.avlDayList[0];
+      if (hit?.availablityStatus) status = hit.availablityStatus;
+      if ((fare === '' || fare == null) && hit?.totalFare != null) fare = hit.totalFare;
+    }
+
+    const up = String(status).toUpperCase();
+    if (seatBox) {
+      seatBox.textContent = status;
+      seatBox.style.color = up.includes('AVAILABLE')
+        ? '#4ade80'
+        : (up.includes('WL') || up.includes('RAC'))
+          ? '#fbbf24'
+          : '#f87171';
+    }
+    if (fareBox) {
+      fareBox.textContent = fare !== '' && fare != null ? `Rs. ${fare}` : 'N/A';
+      fareBox.style.color = '#2dd4bf';
+    }
+  } catch (e) {
+    if (seatBox) {
+      seatBox.textContent = String(e?.message || 'Fetch error').slice(0, 50);
+      seatBox.style.color = '#f87171';
+    }
+    if (fareBox) {
+      fareBox.textContent = 'Error';
+      fareBox.style.color = '#f87171';
+    }
+  }
+}
+
+
+async function openApkTrainSearch() {
+  const from = stationCodeShort(val('from-station-input'));
+  const to = stationCodeShort(val('destination-station-input'));
+  const date = val('journey-date').trim();
+  if (!from || from === '—' || !to || to === '—' || !date) {
+    toast('Pehle FROM, TO aur DATE bharo');
+    return;
+  }
+
+  apkPickedTrain = null;
+  const modal = document.getElementById('trainSearchModal');
+  const titleEl = document.getElementById('trainSearchTitle');
+  const listEl = document.getElementById('trainSearchList');
+  const actionBtn = document.getElementById('apkAvlSelectBtn');
+  if (!modal || !listEl) return;
+
+  if (actionBtn) {
+    actionBtn.textContent = 'Select a Class';
+    actionBtn.style.background = '#7c3aed';
+    actionBtn.onclick = applyApkPickedTrainToForm;
+  }
+
+  modal.style.display = 'block';
+  if (titleEl) titleEl.textContent = `${from} → ${to} · ${date}`;
+  listEl.innerHTML = '<div style="padding:10px;color:#94a3b8;">Trains load ho rahi hain...</div>';
+
+  try {
+    const url = `https://erail.in/rail/getTrains.aspx?Station_From=${encodeURIComponent(from)}&Station_To=${encodeURIComponent(to)}&DataSource=0&Language=0&Cache=true`;
+    const resp = await fetch(url);
+    const txt = await resp.text();
+    const trains = parseApkErailTrains(txt, date);
+
+    if (!trains.length) {
+      listEl.innerHTML = '<div style="padding:10px;color:#f87171;">Is date par koi train nahi mili.</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    trains.forEach((tr) => {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:10px;border:1px solid rgba(45,160,170,0.28);border-radius:10px;background:rgba(5,16,30,0.85);display:grid;gap:6px;';
+      const clsBtns = (tr.classes.length ? tr.classes : ['SL', '3A', '2A'])
+        .map((c) => `<button type="button" class="btn btn-sm btn-secondary apk-pick-cls" data-no="${tr.trainNo}" data-name="${tr.name}" data-from="${tr.boardCode}" data-to="${tr.alightCode}" data-cls="${c}">${c}</button>`)
+        .join(' ');
+      card.innerHTML = `
+        <div style="font-weight:700;color:#fff;font-size:12px;">${tr.trainNo} · ${tr.name}</div>
+        <div style="font-size:11px;color:#94a3b8;">${tr.boardCode} (${tr.depart}) → ${tr.alightCode} (${tr.arrive})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">${clsBtns}</div>
+      `;
+      listEl.appendChild(card);
+    });
+
+    listEl.querySelectorAll('.apk-pick-cls').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        listEl.querySelectorAll('.apk-pick-cls').forEach((b) => {
+          b.style.background = '';
+          b.style.color = '';
+        });
+        btn.style.background = '#0e6b7a';
+        btn.style.color = '#fff';
+
+        apkPickedTrain = {
+          trainNo: btn.dataset.no || '',
+          name: btn.dataset.name || '',
+          boardCode: btn.dataset.from || from,
+          alightCode: btn.dataset.to || to,
+          classCode: btn.dataset.cls || '',
+          date,
+        };
+        checkApkSeatAvailability();
+      });
+    });
+
+    document.querySelectorAll('input[name="apk_search_quota"]').forEach((r) => {
+      r.onchange = () => {
+        if (apkPickedTrain) checkApkSeatAvailability();
+      };
+    });
+  } catch (e) {
+    listEl.innerHTML = `<div style="padding:10px;color:#f87171;">Error: ${e.message || e}</div>`;
+  }
+}
+
+
 document.addEventListener('DOMContentLoaded', async () => {
   buildPassengerRows();
   ensureDefaultJourneyDate();
@@ -700,6 +970,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('saveCredentialBtn')?.addEventListener('click', saveCredential);
   document.getElementById('savePaymentBtn')?.addEventListener('click', savePayment);
   document.getElementById('startRunBtn')?.addEventListener('click', startRun);
+  document.getElementById('search-trains-btn')?.addEventListener('click', openApkTrainSearch);
+  document.getElementById('closeTrainSearchBtn')?.addEventListener('click', () => {
+    const modal = document.getElementById('trainSearchModal');
+    if (modal) modal.style.display = 'none';
+  });
   document.getElementById('paymentMethod')?.addEventListener('change', syncVpaFieldVisibility);
 
   document.getElementById('deletePaymentBtn')?.addEventListener('click', async () => {
