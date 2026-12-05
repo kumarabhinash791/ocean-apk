@@ -16,7 +16,6 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -209,8 +208,7 @@ public class OceanBridge {
     public String getActiveRunStorage() {
         return prefs.getString("active_run_storage", "{}");
     }
-
-    @JavascriptInterface
+        @JavascriptInterface
     public String getStationsJson() {
         String[] candidates = new String[]{
                 "ui/stationlist.json",
@@ -228,7 +226,7 @@ public class OceanBridge {
         }
         return "[]";
     }
-
+    @JavascriptInterface
     @JavascriptInterface
     public String fetchAvailabilityJson(final String requestJson) {
         HttpURLConnection conn = null;
@@ -264,7 +262,30 @@ public class OceanBridge {
                 out.put("body", sb.toString());
                 return out.toString();
             }
+                        if ("getBase64".equals(step)) {
+                String urlStr = req.optString("url", "");
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(25000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
 
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    return "{\"ok\":false,\"error\":\"HTTP " + code + "\"}";
+                }
+                InputStream is = conn.getInputStream();
+                byte[] buf = new byte[8192];
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                int n;
+                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+
+                JSONObject out = new JSONObject();
+                out.put("ok", true);
+                out.put("base64", b64);
+                return out.toString();
+            }
             if ("captcha".equals(step)) {
                 String homeUrl = "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en";
                 conn = (HttpURLConnection) new URL(homeUrl).openConnection();
@@ -295,7 +316,7 @@ public class OceanBridge {
                 }
                 InputStream is = conn.getInputStream();
                 byte[] buf = new byte[8192];
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
                 int n;
                 while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
                 String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
@@ -355,6 +376,8 @@ public class OceanBridge {
             if (conn != null) conn.disconnect();
         }
     }
+
+
 
     @JavascriptInterface
     public void startDirectHost(final String reqId, final String payloadJson) {
