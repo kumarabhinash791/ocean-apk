@@ -16,6 +16,7 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -208,7 +209,8 @@ public class OceanBridge {
     public String getActiveRunStorage() {
         return prefs.getString("active_run_storage", "{}");
     }
-        @JavascriptInterface
+
+    @JavascriptInterface
     public String getStationsJson() {
         String[] candidates = new String[]{
                 "ui/stationlist.json",
@@ -226,7 +228,7 @@ public class OceanBridge {
         }
         return "[]";
     }
-    @JavascriptInterface
+
     @JavascriptInterface
     public String fetchAvailabilityJson(final String requestJson) {
         HttpURLConnection conn = null;
@@ -262,7 +264,8 @@ public class OceanBridge {
                 out.put("body", sb.toString());
                 return out.toString();
             }
-                        if ("getBase64".equals(step)) {
+
+            if ("getBase64".equals(step)) {
                 String urlStr = req.optString("url", "");
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setRequestMethod("GET");
@@ -286,6 +289,7 @@ public class OceanBridge {
                 out.put("base64", b64);
                 return out.toString();
             }
+
             if ("captcha".equals(step)) {
                 String homeUrl = "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en";
                 conn = (HttpURLConnection) new URL(homeUrl).openConnection();
@@ -316,7 +320,7 @@ public class OceanBridge {
                 }
                 InputStream is = conn.getInputStream();
                 byte[] buf = new byte[8192];
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 int n;
                 while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
                 String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
@@ -376,8 +380,6 @@ public class OceanBridge {
             if (conn != null) conn.disconnect();
         }
     }
-
-
 
     @JavascriptInterface
     public void startDirectHost(final String reqId, final String payloadJson) {
