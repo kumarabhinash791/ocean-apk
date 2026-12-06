@@ -5,7 +5,7 @@
 //  Requires: ort.min.js loaded first (global `ort`)
 //  Exposes: window.ErailOCR = { init, solve, solveAnswer, ready }
 //
-//  Model: Local crnn_ir_48x160_int8.onnx → IndexedDB cache → warm session
+//  Model: R2 crnn_ir_48x160_int8.onnx → IndexedDB cache → warm session
 // =======================================================================
 (() => {
   "use strict";
@@ -18,7 +18,7 @@
   const STD = [0.299, 0.296, 0.301];
   const MIN_MODEL_BYTES = 1_000_000;
 
-  const MODEL_URL = "./crnn_ir_48x160_int8.onnx";
+  const MODEL_URL = "https://pub-722a945d267a4b209f09e3eb76a87603.r2.dev/crnn_ir_48x160_int8.onnx";
   const MODEL_VERSION = "crnn_ir_48x160_int8_v1";
   const DB_NAME = "erail_ocr";
   const STORE = "models";
@@ -68,6 +68,17 @@
     }
   }
 
+  function base64ToArrayBuffer(b64) {
+    const clean = String(b64 || "").replace(/\s+/g, "");
+    const binStr = atob(clean);
+    const len = binStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binStr.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
   async function getModelBytes() {
     const cached = await idbGet(MODEL_VERSION);
     if (cached && cached.byteLength > MIN_MODEL_BYTES) {
@@ -75,7 +86,7 @@
       return cached;
     }
 
-    console.log("[ErailOCR] Cache MISS — loading model from:", MODEL_URL);
+    console.log("[ErailOCR] Cache MISS — downloading from R2...");
     let buf = null;
     let errMsg = "";
 
@@ -87,19 +98,14 @@
       errMsg = String(e?.message || e || "Failed to fetch");
     }
 
-    if (!buf && /^https?:\/\//i.test(MODEL_URL) && window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === "function") {
+    if (!buf && window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === "function") {
       try {
         const raw = window.OceanBridge.fetchAvailabilityJson(
           JSON.stringify({ step: "getBase64", url: MODEL_URL })
         );
         const parsed = JSON.parse(raw || "{}");
         if (parsed && parsed.ok && typeof parsed.base64 === "string" && parsed.base64.length > 0) {
-          const binStr = atob(parsed.base64);
-          const bytes = new Uint8Array(binStr.length);
-          for (let i = 0; i < binStr.length; i += 1) {
-            bytes[i] = binStr.charCodeAt(i);
-          }
-          buf = bytes.buffer;
+          buf = base64ToArrayBuffer(parsed.base64);
         } else if (parsed && parsed.error) {
           errMsg = parsed.error;
         }
@@ -109,13 +115,13 @@
     }
 
     if (!buf) {
-      throw new Error("Model load failed: " + (errMsg || "Unknown error"));
+      throw new Error("Model download failed: " + (errMsg || "Unknown error"));
     }
     if (buf.byteLength < MIN_MODEL_BYTES) {
       throw new Error("Erail OCR model incomplete: " + buf.byteLength + " bytes");
     }
 
-    console.log("[ErailOCR] Loaded", buf.byteLength, "bytes — caching...");
+    console.log("[ErailOCR] Downloaded", buf.byteLength, "bytes — caching...");
     await idbSet(MODEL_VERSION, buf);
     return buf;
   }
