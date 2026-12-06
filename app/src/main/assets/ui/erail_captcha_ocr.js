@@ -5,7 +5,7 @@
 //  Requires: ort.min.js loaded first (global `ort`)
 //  Exposes: window.ErailOCR = { init, solve, solveAnswer, ready }
 //
-//  Model: R2 crnn_ir_48x160_int8.onnx → IndexedDB cache → warm session
+//  Model: Local crnn_ir_48x160_int8.onnx → IndexedDB cache → warm session
 // =======================================================================
 (() => {
   "use strict";
@@ -18,7 +18,7 @@
   const STD = [0.299, 0.296, 0.301];
   const MIN_MODEL_BYTES = 1_000_000;
 
-  const MODEL_URL = "https://pub-722a945d267a4b209f09e3eb76a87603.r2.dev/crnn_ir_48x160_int8.onnx";
+  const MODEL_URL = "./crnn_ir_48x160_int8.onnx";
   const MODEL_VERSION = "crnn_ir_48x160_int8_v1";
   const DB_NAME = "erail_ocr";
   const STORE = "models";
@@ -75,19 +75,19 @@
       return cached;
     }
 
-    console.log("[ErailOCR] Cache MISS — downloading from R2...");
+    console.log("[ErailOCR] Cache MISS — loading model from:", MODEL_URL);
     let buf = null;
-    let fetchErrMsg = "";
+    let errMsg = "";
 
     try {
       const resp = await fetch(MODEL_URL, { cache: "no-store" });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       buf = await resp.arrayBuffer();
     } catch (e) {
-      fetchErrMsg = String(e?.message || e || "Failed to fetch");
+      errMsg = String(e?.message || e || "Failed to fetch");
     }
 
-    if (!buf && window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === "function") {
+    if (!buf && /^https?:\/\//i.test(MODEL_URL) && window.OceanBridge && typeof window.OceanBridge.fetchAvailabilityJson === "function") {
       try {
         const raw = window.OceanBridge.fetchAvailabilityJson(
           JSON.stringify({ step: "getBase64", url: MODEL_URL })
@@ -101,25 +101,24 @@
           }
           buf = bytes.buffer;
         } else if (parsed && parsed.error) {
-          fetchErrMsg = parsed.error;
+          errMsg = parsed.error;
         }
       } catch (bridgeErr) {
-        fetchErrMsg = String(bridgeErr?.message || bridgeErr);
+        errMsg = String(bridgeErr?.message || bridgeErr);
       }
     }
 
     if (!buf) {
-      throw new Error("Model download failed: " + (fetchErrMsg || "Unknown error"));
+      throw new Error("Model load failed: " + (errMsg || "Unknown error"));
     }
     if (buf.byteLength < MIN_MODEL_BYTES) {
       throw new Error("Erail OCR model incomplete: " + buf.byteLength + " bytes");
     }
 
-    console.log("[ErailOCR] Downloaded", buf.byteLength, "bytes — caching...");
+    console.log("[ErailOCR] Loaded", buf.byteLength, "bytes — caching...");
     await idbSet(MODEL_VERSION, buf);
     return buf;
   }
-
 
   async function init() {
     if (initPromise) return initPromise;
