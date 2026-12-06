@@ -146,6 +146,9 @@
     const j = store.journey_details || {};
     const op = store.other_preferences || {};
     const cred = store.irctc_credentials || {};
+    const travel = store.travel_preferences || {};
+
+    const foodOpted = Boolean(travel.foodOpted);
     const passengers = Array.isArray(store.passenger_details) ? store.passenger_details : [];
     const list = passengers
       .filter((p) => p && p.name && p.age && p.gender)
@@ -154,7 +157,7 @@
         age: Number(p.age),
         gender: String(p.gender).trim().toUpperCase(),
         berth: p.berth || '',
-        food: p.food || '',
+        food: foodOpted ? (p.food || 'V') : '',
       }));
     if (!list.length) throw new Error('Kam se kam 1 passenger (name/age/gender) chahiye');
 
@@ -181,9 +184,16 @@
         ? String(fl.maxFareAmount || '').trim()
         : '';
 
-    const travel = store.travel_preferences || {};
     const bookOnlyIfCnf = travel.bookOnlyIfCnf !== false;
+    const autoUpgradation = Boolean(travel.autoUpgradation);
+    const travelInsurance =
+      travel.travelInsurance !== undefined ? Boolean(travel.travelInsurance) : true;
+    const captchaManual =
+      String(op.CaptchaSubmitMode || '').toUpperCase() === 'M' ||
+      Boolean(travel.captchaManual);
+
     const payMethod = String(op.paymentmethod || op.paymentMethod || '').trim();
+    const backupPaymentMethod = String(op.backup_payment_method || '').trim();
     const payKey = payMethod.toUpperCase();
     const isEwallet =
       payKey.includes('IRCWA') ||
@@ -201,11 +211,16 @@
       paymentType: isEwallet ? 3 : 2,
       fare_limit: fareLimit,
       bookOnlyIfCnf,
+      autoUpgradation,
+      travelInsurance,
+      foodOpted,
+      captchaManual,
       passenger: list[0],
       passengers: list,
       wsUser,
       mobile,
       paymentmethod: payMethod,
+      backupPaymentMethod,
       vpa: String(store.vpa || op.vpa || '').trim(),
     };
   }
@@ -371,8 +386,17 @@
 
     let captchaText = null;
     if (captchaBase64) {
-      log('[6/8] Captcha solve…');
-      captchaText = await solveCaptcha(captchaBase64, captchaCreds);
+      if (allDetails.captchaManual && typeof window.prompt === 'function') {
+        log('[6/8] Manual captcha input...');
+        const ans = window.prompt('Captcha answer daalein:', '');
+        if (!ans || !String(ans).trim()) {
+          throw new Error('Manual captcha cancelled/empty');
+        }
+        captchaText = String(ans).trim();
+      } else {
+        log('[6/8] Captcha solve…');
+        captchaText = await solveCaptcha(captchaBase64, captchaCreds);
+      }
     } else {
       log('[6/8] No captcha — captchaAns=null');
     }
@@ -384,6 +408,7 @@
       captcha: captchaText,
       clientTxnId,
       paymentType: allDetails.paymentType || 2,
+      travelInsuranceOpted: Boolean(allDetails.travelInsurance),
     };
 
     while (!isAddonOk && attempt < maxRetries) {
@@ -395,7 +420,13 @@
       if (errorMsg.includes('invalid captcha')) {
         const neu = responseData && responseData.captchaDto && responseData.captchaDto.captchaQuestion;
         if (!neu) throw new Error('No new captcha');
-        addonDetails.captcha = await solveCaptcha(neu, captchaCreds);
+        if (allDetails.captchaManual && typeof window.prompt === 'function') {
+          const ans = window.prompt('Invalid captcha — naya answer daalein:', '');
+          if (!ans || !String(ans).trim()) throw new Error('Manual captcha cancelled/empty');
+          addonDetails.captcha = String(ans).trim();
+        } else {
+          addonDetails.captcha = await solveCaptcha(neu, captchaCreds);
+        }
         captchaText = addonDetails.captcha;
         await sleep(1000);
         continue;
@@ -429,10 +460,16 @@
       }
     }
 
-    const payGate = applyAddonBankFallback(
-      resolveDirectQrPayment(allDetails.paymentmethod),
-      responseData && responseData.bankDetailDTO
-    );
+    const primaryGate = resolveDirectQrPayment(allDetails.paymentmethod);
+    const bankList = responseData && responseData.bankDetailDTO;
+    let payGate = applyAddonBankFallback(primaryGate, bankList);
+    if (
+      allDetails.backupPaymentMethod &&
+      !bankListHasId(bankList, primaryGate.bankId)
+    ) {
+      const backupGate = resolveDirectQrPayment(allDetails.backupPaymentMethod);
+      payGate = applyAddonBankFallback(backupGate, bankList);
+    }
 
     if (typeof window.__oceanWaitIfSiblingInit === 'function') {
       const goSib = await window.__oceanWaitIfSiblingInit();
@@ -489,6 +526,7 @@
       details: {
         wsUser: allDetails.wsUser,
         paymentmethod: allDetails.paymentmethod,
+        backupPaymentMethod: allDetails.backupPaymentMethod || '',
         vpa: allDetails.vpa || '',
         amount: payAmount,
       },

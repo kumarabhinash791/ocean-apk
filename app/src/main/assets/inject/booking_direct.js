@@ -482,14 +482,15 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       return s;
     }
 
-    mapPassenger(p, index) {
+    mapPassenger(p, index, foodOpted = true) {
+      const hasFood = foodOpted !== false;
       return {
         passengerName: String(p.name || '').trim().slice(0, 16),
         passengerAge: Number(p.age || 0),
         passengerGender: String(p.gender || '').toUpperCase() === 'F' ? 'F' : 'M',
         passengerBerthChoice: p.berth || '',
-        passengerFoodChoice: p.food || null,
-        passengerFoodChoiceBackUp: 'D',
+        passengerFoodChoice: hasFood ? (p.food || null) : null,
+        passengerFoodChoiceBackUp: hasFood ? 'D' : null,
         passengerBedrollChoice: null,
         passengerNationality: 'IN',
         passengerSerialNumber: index + 1,
@@ -624,6 +625,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
     }
 
     async fetchBoardingEnq(details) {
+      const autoUpg = Boolean(details.autoUpgradation);
       const body = {
         alternateAvlInputDTO: [
           {
@@ -642,7 +644,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         quotaCode: details.quota,
         srcStn: details.from,
         trainNo: String(details.trainNo),
-        autoUpgradationSelected: false,
+        autoUpgradationSelected: autoUpg,
         captureAddress: 0,
         clusterFlag: 'N',
         cod: 'false',
@@ -688,6 +690,11 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
           ? details.passengers.slice(0, 6)
           : [details.passenger];
       const cnfOnly = details.bookOnlyIfCnf !== false;
+      const autoUpg = Boolean(details.autoUpgradation);
+      const insOpted =
+        details.travelInsurance !== undefined ? Boolean(details.travelInsurance) : true;
+      const foodOpted =
+        details.foodOpted !== undefined ? Boolean(details.foodOpted) : true;
 
       const lap = {
         trainNo: String(details.trainNo),
@@ -699,14 +706,14 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         coachId: null,
         reservationChoice: 4,
         ignoreChoiceIfWl: false,
-        travelInsuranceOpted: 'true',
+        travelInsuranceOpted: insOpted ? 'true' : 'false',
         warrentType: 0,
         coachPreferred: false,
-        autoUpgradation: false,
+        autoUpgradation: autoUpg,
         bookOnlyIfCnf: cnfOnly,
         addMealInput: null,
         concessionBooking: false,
-        passengerList: passengers.map((p, i) => this.mapPassenger(p, i)),
+        passengerList: passengers.map((p, i) => this.mapPassenger(p, i, foodOpted)),
         ssQuotaSplitCoach: 'Y',
       };
 
@@ -715,7 +722,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         onwardFlag: 'N',
         cod: 'false',
         reservationMode: 'WS_TA_B2C',
-        autoUpgradationSelected: true,
+        autoUpgradationSelected: autoUpg,
         gnToCkOpted: false,
         paymentType: String(details.paymentType || 2),
         twoPhaseAuthRequired: false,
@@ -785,7 +792,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       };
     }
 
-    async addonServices({ captcha, clientTxnId, paymentType }) {
+    async addonServices({ captcha, clientTxnId, paymentType, travelInsuranceOpted = true }) {
       const captchaAns =
         captcha === null || captcha === undefined || String(captcha).trim() === ''
           ? null
@@ -795,7 +802,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         captchaType: 'BOOKINGWS',
         clientTxnId,
         paymentType,
-        addonLapServices: [{ travelInsuranceOpted: true }],
+        addonLapServices: [{ travelInsuranceOpted: Boolean(travelInsuranceOpted) }],
       };
       const res = await this.requestWithRetry(
         '/eticketing/protected/mapps1/addonServices',
