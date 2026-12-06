@@ -237,13 +237,11 @@ function removePassengerRow(index) {
 }
 
 function readBookOptions() {
-  const insurance = document.querySelector('input[name="travelInsurance"]:checked')?.value === '1';
-  const food = document.querySelector('input[name="foodOpt"]:checked')?.value === '1';
   return {
     autoUpgradation: Boolean(document.getElementById('optAutoUpgradation')?.checked),
     captchaManual: Boolean(document.getElementById('optCaptchaManual')?.checked),
-    travelInsurance: insurance,
-    foodOpted: food,
+    travelInsurance: Boolean(document.getElementById('optTravelInsurance')?.checked),
+    foodOpted: Boolean(document.getElementById('optFood')?.checked),
     confirmBerths: Boolean(document.getElementById('optConfirmBerths')?.checked ?? true),
     maxPtFare: val('maxPtFare'),
     backupGateway: val('journeyBackupGateway'),
@@ -255,6 +253,21 @@ function writeBookOptions(opt) {
   const o = opt || {};
   setVal('maxPtFare', o.maxPtFare || '');
   setVal('journeyBackupGateway', o.backupGateway || '');
+
+  const autoUpg = document.getElementById('optAutoUpgradation');
+  if (autoUpg) autoUpg.checked = Boolean(o.autoUpgradation);
+
+  const capMan = document.getElementById('optCaptchaManual');
+  if (capMan) capMan.checked = Boolean(o.captchaManual);
+
+  const insEl = document.getElementById('optTravelInsurance');
+  if (insEl) insEl.checked = Boolean(o.travelInsurance);
+
+  const foodEl = document.getElementById('optFood');
+  if (foodEl) foodEl.checked = Boolean(o.foodOpted);
+
+  const cnfBerths = document.getElementById('optConfirmBerths');
+  if (cnfBerths) cnfBerths.checked = o.confirmBerths !== false;
 }
 
 function readPassengers() {
@@ -346,7 +359,15 @@ function clearJourneyEditor() {
   syncPassengerVisibility();
   writePassengers([]);
   setVal('mobileNumber', '');
-  writeBookOptions({ confirmBerths: true });
+  writeBookOptions({
+    autoUpgradation: false,
+    captchaManual: false,
+    travelInsurance: false,
+    foodOpted: false,
+    confirmBerths: true,
+    maxPtFare: '',
+    backupGateway: '',
+  });
   syncSaveJourneyButton();
 }
 
@@ -607,8 +628,8 @@ async function saveJourney() {
 }
 
 async function saveCredential() {
-  const username = (val('irctc-login') || val('pdftool-login')).trim();
-  const password = val('irctc-password') || val('pdftool-password');
+  const username = (val('irctc-login') || val('irctc-login')).trim();
+  const password = val('irctc-password') || val('irctc-password');
   if (!username) {
     toast('Enter ID');
     return;
@@ -622,8 +643,8 @@ async function saveCredential() {
   await window.ocean?.setUiState?.({ selectedCredentialId: saved.id });
   setVal('irctc-login', '');
   setVal('irctc-password', '');
-  setVal('pdftool-login', '');
-  setVal('pdftool-password', '');
+  setVal('irctc-login', '');
+  setVal('irctc-password', '');
   toast(`Added: ${username}`);
   await refreshLists();
 }
@@ -896,7 +917,6 @@ async function checkApkSeatAvailability() {
     fareBox.style.color = '#94a3b8';
   }
 }
-
 
 async function openApkTrainSearch(ev) {
   if (ev) {

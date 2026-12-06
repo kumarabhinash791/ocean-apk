@@ -35,8 +35,9 @@
     const j = bundle.journey || {};
     const c = bundle.credential || {};
     const p = bundle.payment || {};
+    const opt = j.options || {};
     const pax = Array.isArray(j.passengers) ? j.passengers : [];
-    const maxFareNum = parseFloat(String(j.options?.maxPtFare || '').replace(/,/g, '').trim());
+    const maxFareNum = parseFloat(String(opt.maxPtFare || '').replace(/,/g, '').trim());
     const fareLimitOk = Number.isFinite(maxFareNum) && maxFareNum > 0;
 
     const fromCode = extractCode(j.from);
@@ -68,15 +69,18 @@
       infant_details: [],
       travel_preferences: {
         AvailabilityCheck: j.availabilityCheck || 'A',
-        bookOnlyIfCnf: j.options?.confirmBerths !== false,
+        bookOnlyIfCnf: opt.confirmBerths !== false,
+        autoUpgradation: Boolean(opt.autoUpgradation),
+        travelInsurance: Boolean(opt.travelInsurance),
+        foodOpted: Boolean(opt.foodOpted),
       },
       other_preferences: {
         paymentmethod: p.paymentMethod || '',
-        backup_payment_method: p.backupPaymentMethod || '',
+        backup_payment_method: opt.backupGateway || p.backupPaymentMethod || '',
         acbooktime: j.acbooktime || '09:59:59',
         slbooktime: j.slbooktime || '10:59:59',
         gnbooktime: j.gnbooktime || '07:59:59',
-        CaptchaSubmitMode: 'A',
+        CaptchaSubmitMode: opt.captchaManual ? 'M' : 'A',
         manualLogin: false,
         mobileNumber: j.contact?.mobile || '',
         email: j.contact?.email || '',
