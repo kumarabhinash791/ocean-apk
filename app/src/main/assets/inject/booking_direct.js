@@ -16,13 +16,14 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
 
     syncFreshTokens() {
       try {
+        const prevCsrf = this.TOK && this.TOK.csrf ? String(this.TOK.csrf) : '';
         if (
           typeof window !== 'undefined' &&
           window.irctcNetwork &&
           typeof window.irctcNetwork.getFreshTokens === 'function'
         ) {
           const fresh = window.irctcNetwork.getFreshTokens();
-          if (fresh) {
+          if (fresh && typeof fresh === 'object') {
             if (fresh.access_token) this.TOK.access_token = fresh.access_token;
             if (fresh.refresh_token) this.TOK.refresh_token = fresh.refresh_token;
             if (fresh.csrf) this.TOK.csrf = fresh.csrf;
@@ -37,11 +38,14 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
             if (parsed && typeof parsed === 'object') {
               if (parsed.access_token) this.TOK.access_token = parsed.access_token;
               if (parsed.refresh_token) this.TOK.refresh_token = parsed.refresh_token;
-              if (parsed.csrf) this.TOK.csrf = parsed.csrf;
+              if (!this.TOK.csrf && parsed.csrf) this.TOK.csrf = parsed.csrf;
               if (parsed.greq) this.TOK.greq = parsed.greq;
               if (parsed.bmiyek) this.TOK.bmiyek = parsed.bmiyek;
             }
           }
+        }
+        if (!this.TOK.csrf && prevCsrf) {
+          this.TOK.csrf = prevCsrf;
         }
       } catch (_) {}
       return this.TOK;
@@ -203,24 +207,27 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       return '/nget/train-search';
     }
 
-    makeHeaders(referer, csrf) {
+    makeHeaders(referer, csrf, url = '') {
       this.syncFreshTokens();
       const tokenCsrf = this.TOK.csrf || csrf || '';
+      const resolvedReferer =
+        referer || `${this.BASE}${this.refererPathForUrl(url)}`;
       const headers = {
         accept: 'application/json, text/plain, */*',
         'accept-language': 'en-US,en;q=0.9',
         'content-type': 'application/json; charset=UTF-8',
         'content-language': 'en',
         bmirak: 'webbm',
+        origin: this.BASE,
+        referer: resolvedReferer,
       };
       if (this.TOK.access_token) {
         headers.authorization = `Bearer ${this.TOK.access_token}`;
       }
-      if (this.TOK.refresh_token) {
-        headers.bmiyek = this.TOK.refresh_token;
-      }
       if (this.TOK.bmiyek) {
         headers.bmiyek = this.TOK.bmiyek;
+      } else if (this.TOK.refresh_token) {
+        headers.bmiyek = this.TOK.refresh_token;
       }
       if (this.TOK.greq) {
         headers.greq = this.TOK.greq;
@@ -386,7 +393,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
 
     async request(path, { method = 'GET', body = null, referer = null } = {}) {
       const url = path.startsWith('http') ? path : `${this.BASE}${path}`;
-      const headers = this.makeHeaders(referer, this.TOK.csrf);
+      const headers = this.makeHeaders(referer, this.TOK.csrf, url);
       const payloadStr =
         body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body);
       const cookieStr = typeof document !== 'undefined' ? document.cookie || '' : '';
