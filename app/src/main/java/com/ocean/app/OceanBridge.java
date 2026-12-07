@@ -191,7 +191,6 @@ public class OceanBridge {
                 if (tvStatus != null) tvStatus.setText("Loading " + mode + "...");
                 if (wvUi != null) wvUi.setVisibility(View.GONE);
                 if (wvTarget != null) {
-                    wvTarget.clearCache(true);
                     wvTarget.setVisibility(View.VISIBLE);
                     wvTarget.loadUrl(startUrl);
                 }
