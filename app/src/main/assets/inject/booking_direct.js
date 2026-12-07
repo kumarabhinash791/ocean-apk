@@ -16,7 +16,11 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
 
     syncFreshTokens() {
       try {
-        if (typeof window !== 'undefined' && window.irctcNetwork && typeof window.irctcNetwork.getFreshTokens === 'function') {
+        if (
+          typeof window !== 'undefined' &&
+          window.irctcNetwork &&
+          typeof window.irctcNetwork.getFreshTokens === 'function'
+        ) {
           const fresh = window.irctcNetwork.getFreshTokens();
           if (fresh) {
             if (fresh.access_token) this.TOK.access_token = fresh.access_token;
@@ -26,7 +30,8 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
             if (fresh.bmiyek) this.TOK.bmiyek = fresh.bmiyek;
           }
         } else if (typeof localStorage !== 'undefined') {
-          const raw = localStorage.getItem('ir:tokens') || sessionStorage.getItem('ir:tokens') || '';
+          const raw =
+            localStorage.getItem('ir:tokens') || sessionStorage.getItem('ir:tokens') || '';
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
@@ -188,16 +193,25 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       return { seats, amount };
     }
 
+    refererPathForUrl(url) {
+      const u = String(url || '');
+      if (/validateUser/i.test(u) || /altAvlEnq/i.test(u)) return '/nget/train-search';
+      if (/avlFarenquiry/i.test(u) || /boardingStationEnq/i.test(u)) return '/nget/booking/train-list';
+      if (/allLapAvlFareEnq/i.test(u)) return '/nget/booking/psgninput';
+      if (/addonServices/i.test(u)) return '/nget/booking/reviewBooking';
+      if (/bookingInitPayment/i.test(u)) return '/nget/payment/bkgPaymentOptions';
+      return '/nget/train-search';
+    }
+
     makeHeaders(referer, csrf) {
       this.syncFreshTokens();
-      const tokenCsrf = csrf || this.TOK.csrf || '';
+      const tokenCsrf = this.TOK.csrf || csrf || '';
       const headers = {
         accept: 'application/json, text/plain, */*',
         'accept-language': 'en-US,en;q=0.9',
         'content-type': 'application/json; charset=UTF-8',
         'content-language': 'en',
-        origin: 'https://www.irctc.co.in',
-        referer: referer || 'https://www.irctc.co.in/nget/booking/psgninput',
+        bmirak: 'webbm',
       };
       if (this.TOK.access_token) {
         headers.authorization = `Bearer ${this.TOK.access_token}`;
@@ -205,15 +219,11 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       if (this.TOK.refresh_token) {
         headers.bmiyek = this.TOK.refresh_token;
       }
-      if (this.TOK.greq) {
-        headers.greq = this.TOK.greq;
-      }
       if (this.TOK.bmiyek) {
         headers.bmiyek = this.TOK.bmiyek;
       }
-      headers.bmirak = 'webbm';
-      if (typeof navigator !== 'undefined' && navigator.userAgent) {
-        headers['user-agent'] = navigator.userAgent;
+      if (this.TOK.greq) {
+        headers.greq = this.TOK.greq;
       }
       if (tokenCsrf) {
         headers['spa-csrf-token'] = String(tokenCsrf);
@@ -306,6 +316,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       const statusLabel = 'Passenger Submit';
       const maxHighLoad = 100;
       let clientIpFails = 0;
+      let forbiddenFails = 0;
       let highLoadAttempt = 0;
       let res = null;
 
@@ -315,6 +326,20 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       while (true) {
         res = await this.request(path, opts);
         this.stopOnInvalidToken(res);
+
+        if (res.status === 403) {
+          forbiddenFails += 1;
+          const msg = `${statusLabel} (${forbiddenFails}/3) (403 Akamai)`;
+          this.log(msg);
+          if (forbiddenFails >= 3) {
+            const err = new Error('403 Akamai block — stopped to prevent IP ban');
+            err.panelStatus = '403 Blocked — Airplane mode ON/OFF karein';
+            err.code = 'AKAMAI_403';
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 4000 + Math.floor(Math.random() * 2000)));
+          continue;
+        }
 
         if (this.isClientIpBlock(res.status, res.text)) {
           clientIpFails += 1;
@@ -343,7 +368,8 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         const retryMsg = `${statusLabel} (${highLoadAttempt})${why}`;
         this.log(retryMsg);
         if (highLoadAttempt >= maxHighLoad) {
-          const snippet = res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+          const snippet =
+            res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
           const reason =
             (res && res.data && (res.data.errorMessage || res.data.errorMsg)) ||
             (res && res.status && res.status !== 200
@@ -361,8 +387,20 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
     async request(path, { method = 'GET', body = null, referer = null } = {}) {
       const url = path.startsWith('http') ? path : `${this.BASE}${path}`;
       const headers = this.makeHeaders(referer, this.TOK.csrf);
-      const payloadStr = body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+      const payloadStr =
+        body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body);
       const cookieStr = typeof document !== 'undefined' ? document.cookie || '' : '';
+
+      try {
+        const targetRefPath = this.refererPathForUrl(url);
+        if (
+          typeof history !== 'undefined' &&
+          typeof location !== 'undefined' &&
+          location.pathname !== targetRefPath
+        ) {
+          history.replaceState(history.state, '', targetRefPath);
+        }
+      } catch (_) {}
 
       if (
         typeof window !== 'undefined' &&
@@ -379,7 +417,13 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
           cookie: cookieStr,
         });
 
-        const text = String(bridgeRes && bridgeRes.body != null ? bridgeRes.body : bridgeRes && bridgeRes.error ? bridgeRes.error : '');
+        const text = String(
+          bridgeRes && bridgeRes.body != null
+            ? bridgeRes.body
+            : bridgeRes && bridgeRes.error
+              ? bridgeRes.error
+              : ''
+        );
         let data = null;
         try {
           data = text ? JSON.parse(text) : null;
@@ -399,8 +443,16 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         body: method === 'GET' || method === 'HEAD' || !payloadStr ? undefined : payloadStr,
         credentials: 'include',
       });
-      const newCsrf = resp.headers.get('csrf-token') || resp.headers.get('spa-csrf-token') || '';
-      if (newCsrf) this.TOK.csrf = newCsrf;
+      const newCsrf =
+        resp.headers.get('csrf-token') || resp.headers.get('spa-csrf-token') || '';
+      if (newCsrf) {
+        this.TOK.csrf = newCsrf;
+        try {
+          const cur = JSON.parse(localStorage.getItem('ir:tokens') || '{}');
+          cur.csrf = newCsrf;
+          localStorage.setItem('ir:tokens', JSON.stringify(cur));
+        } catch (_) {}
+      }
       const text = await resp.text();
       let data = null;
       try {
@@ -428,10 +480,29 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
     ) {
       let res;
       let clientIpFails = 0;
+      let forbiddenFails = 0;
       if (statusLabel) this.log(statusLabel);
+
       for (let i = 0; i < maxRetries; i++) {
         res = await this.request(path, opts);
         this.stopOnInvalidToken(res);
+
+        if (res.status === 403) {
+          forbiddenFails += 1;
+          const msg = statusLabel
+            ? `${statusLabel} (${forbiddenFails}/3) (403 Akamai)`
+            : `403 Akamai (${forbiddenFails}/3)`;
+          this.log(msg);
+          if (forbiddenFails >= 3) {
+            const err = new Error('403 Akamai block — stopped to prevent IP ban');
+            err.panelStatus = '403 Blocked — Airplane mode ON/OFF karein';
+            err.code = 'AKAMAI_403';
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 4000 + Math.floor(Math.random() * 2000)));
+          continue;
+        }
+
         const clientIp = this.isClientIpBlock(res.status, res.text);
         const blocked = this.isAkamaiBlock(res.status, res.text);
         const ok = res.status === 200 && !blocked && !clientIp;
@@ -489,7 +560,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         passengerAge: Number(p.age || 0),
         passengerGender: String(p.gender || '').toUpperCase() === 'F' ? 'F' : 'M',
         passengerBerthChoice: p.berth || '',
-        passengerFoodChoice: hasFood ? (p.food || null) : null,
+        passengerFoodChoice: hasFood ? p.food || null : null,
         passengerFoodChoiceBackUp: hasFood ? 'D' : null,
         passengerBedrollChoice: null,
         passengerNationality: 'IN',
@@ -600,7 +671,8 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
           maxRetries: 100,
           delayMs: 300,
           statusLabel: 'Checking availability',
-          extraRetry: (o) => String(o?.data?.avlDayList?.[0]?.availablityStatus || '').includes('#'),
+          extraRetry: (o) =>
+            String(o?.data?.avlDayList?.[0]?.availablityStatus || '').includes('#'),
         }
       );
       if (res.status >= 400) {
@@ -747,7 +819,8 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
         this.isAllLapIncomplete(res) &&
         !(res && res.data && res.data.captchaDto && res.data.captchaDto.captchaQuestion)
       ) {
-        const snippet = res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+        const snippet =
+          res && res.text ? String(res.text).replace(/\s+/g, ' ').trim().slice(0, 140) : '';
         const reason =
           (res && res.data && (res.data.errorMessage || res.data.errorMsg)) ||
           (res && res.status && res.status !== 200
@@ -761,7 +834,8 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       const cap = res?.data?.captchaDto?.captchaQuestion;
       const dto0 = res?.data?.avlFareResponseDTO?.[0];
       const avlStatus =
-        (dto0 && dto0.avlDayList && dto0.avlDayList[0] && dto0.avlDayList[0].availablityStatus) || '';
+        (dto0 && dto0.avlDayList && dto0.avlDayList[0] && dto0.avlDayList[0].availablityStatus) ||
+        '';
       const hasBanks = Array.isArray(res?.data?.bankDetailDTO) && res.data.bankDetailDTO.length > 0;
       const captchaRequired = Boolean(cap);
       const proceed = this.checkProceedAfterAllLap(avlStatus, cnfOnly);
