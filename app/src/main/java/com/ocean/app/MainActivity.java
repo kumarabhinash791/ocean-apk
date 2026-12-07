@@ -14,6 +14,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 
 import org.json.JSONObject;
 
@@ -22,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
 public class MainActivity extends AppCompatActivity {
     private WebView wvUi;
@@ -33,9 +36,6 @@ public class MainActivity extends AppCompatActivity {
 
     private static final long AUTOMATION_GRACE_MS = 8000L;
     private Runnable pendingInjectTask = null;
-
-    private static final String MOBILE_CHROME_UA =
-            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -303,12 +303,24 @@ public class MainActivity extends AppCompatActivity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
         if (isLocalFile) {
             settings.setAllowFileAccess(true);
             settings.setAllowFileAccessFromFileURLs(true);
             settings.setAllowUniversalAccessFromFileURLs(true);
         } else {
-            settings.setUserAgentString(MOBILE_CHROME_UA);
+            // Real WebView Chrome version rakho, sirf "; wv)" aur "Version/x.x" hatao (sec-ch-ua match rahega)
+            String defaultUa = settings.getUserAgentString();
+            if (defaultUa != null && !defaultUa.isEmpty()) {
+                String cleanUa = defaultUa
+                        .replace("; wv)", ")")
+                        .replaceFirst("Version/\\d+\\.\\d+\\s+", "");
+                settings.setUserAgentString(cleanUa);
+            }
+            // Android WebView ka X-Requested-With: com.ocean.app header band karo
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+            }
         }
 
         wv.setWebChromeClient(new WebChromeClient());
@@ -364,6 +376,13 @@ public class MainActivity extends AppCompatActivity {
                             ? ewalletDirect + "\n  if (typeof EwalletDirectHandlerJS !== 'undefined') window.EwalletDirectHandlerJS = EwalletDirectHandlerJS;\n"
                             : "") +
                     directBoot + "\n" +
+                    "  try {\n" +
+                    "    for (var k of Object.getOwnPropertyNames(window)) {\n" +
+                    "      if (k.indexOf('__ocean') === 0 || k.indexOf('__OCEAN') === 0 || k.indexOf('__oc') === 0) {\n" +
+                    "        try { Object.defineProperty(window, k, { value: window[k], writable: true, configurable: true, enumerable: false }); } catch(_) {}\n" +
+                    "      }\n" +
+                    "    }\n" +
+                    "  } catch(_) {}\n" +
                     "}\n";
 
             evalScript(webView, directBundle);
