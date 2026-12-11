@@ -25,7 +25,7 @@ import org.mozilla.geckoview.WebExtensionController;
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "OCEAN_GECKOVIEW";
-    private static final String TARGET_URL = "https://www.irctc.co.in/nget/train-search";
+    private static final String TARGET_URL = "https://www.pdftool.co.in/nget/train-search";
     private static final String EXT_LOCATION = "resource://android/assets/extension/";
     private static final String EXT_ID = "ocean-direct@ocean.app";
     private static final String NATIVE_PORT = "oceanNative";
@@ -55,20 +55,26 @@ public class MainActivity extends AppCompatActivity {
         ivQr = findViewById(R.id.ivQr);
         btnHideQr = findViewById(R.id.btnHideQr);
 
+        setupUiListeners();
         setStatus("Initializing GeckoView...");
 
-        GeckoRuntime runtime = OceanApp.getGeckoRuntime(this);
-        session = new GeckoSession();
-        setupSessionDelegates(session);
-        session.open(runtime);
+        try {
+            GeckoRuntime runtime = OceanApp.getGeckoRuntime(this);
+            session = new GeckoSession();
+            setupSessionDelegates(session);
+            session.open(runtime);
 
-        if (geckoView != null) {
-            geckoView.setSession(session);
+            if (geckoView != null) {
+                geckoView.setSession(session);
+            }
+
+            setupBuiltInExtension(runtime.getWebExtensionController());
+            session.loadUri(TARGET_URL);
+        } catch (Throwable t) {
+            Log.e(TAG, "Startup crash caught in MainActivity", t);
+            String errMsg = t.getClass().getSimpleName() + ": " + (t.getMessage() != null ? t.getMessage() : "unknown");
+            setStatus("ERR: " + errMsg);
         }
-
-        setupUiListeners();
-        setupBuiltInExtension(runtime.getWebExtensionController());
-        session.loadUri(TARGET_URL);
     }
 
     private void setStatus(String msg) {
@@ -121,7 +127,7 @@ public class MainActivity extends AppCompatActivity {
         if (btnWebTab != null) {
             btnWebTab.setOnClickListener(v -> {
                 if (session == null) return;
-                setStatus("Loading irctc...");
+                setStatus("Loading pdftool...");
                 session.loadUri(TARGET_URL);
             });
         }
@@ -142,7 +148,7 @@ public class MainActivity extends AppCompatActivity {
                 if (url != null) {
                     setStatus(url.contains("index.html") || url.contains("home_page.html")
                             ? "Form Ready"
-                            : "irctc Ready");
+                            : "pdftool Ready");
                 }
             }
         });
@@ -184,7 +190,8 @@ public class MainActivity extends AppCompatActivity {
             },
             err -> {
                 Log.e(TAG, "Failed to load built-in extension from " + EXT_LOCATION, err);
-                setStatus("Extension load error");
+                String msg = err != null ? (err.getClass().getSimpleName() + ": " + err.getMessage()) : "unknown";
+                setStatus("Ext ERR: " + msg);
             }
         );
     }
