@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "OCEAN Direct Engine",
   "version": "1.1.1",
-  "description": "OCEAN GeckoView WebExtension for pdftool automation",
+  "description": "OCEAN GeckoView WebExtension for irctc automation",
   "browser_specific_settings": {
     "gecko": {
       "id": "ocean-direct@ocean.app",
@@ -14,9 +14,9 @@
     "tabs",
     "webRequest",
     "webRequestBlocking",
-    "https://www.pdftool.co.in/*",
-    "https://pdftool.co.in/*",
-    "https://www.wps.pdftool.co.in/*"
+    "https://www.irctc.co.in/*",
+    "https://irctc.co.in/*",
+    "https://www.wps.irctc.co.in/*"
   ],
   "background": {
     "scripts": [
@@ -31,8 +31,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.pdftool.co.in/nget/*",
-        "https://pdftool.co.in/nget/*"
+        "https://www.irctc.co.in/nget/*",
+        "https://irctc.co.in/nget/*"
       ],
       "js": [
         "inject/token-injector.js",
@@ -46,8 +46,8 @@
     },
     {
       "matches": [
-        "https://www.pdftool.co.in/eticket/*",
-        "https://pdftool.co.in/eticket/*"
+        "https://www.irctc.co.in/eticket/*",
+        "https://irctc.co.in/eticket/*"
       ],
       "js": [
         "inject/token-injector.js",

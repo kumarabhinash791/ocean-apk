@@ -58,12 +58,12 @@
           const cfg = message.run || message.payload || message;
           await storageSet({
             ocean_active_run_mode: cfg.mode || 'direct',
-            ocean_active_run_url: cfg.startUrl || 'https://www.pdftool.co.in/nget/train-search',
+            ocean_active_run_url: cfg.startUrl || 'https://www.irctc.co.in/nget/train-search',
             ocean_active_run_storage: cfg.storageJson || '{}',
           });
           sendNative({
             action: 'openTarget',
-            url: cfg.startUrl || 'https://www.pdftool.co.in/nget/train-search',
+            url: cfg.startUrl || 'https://www.irctc.co.in/nget/train-search',
           });
           if (typeof sendResponse === 'function') sendResponse({ ok: true });
           return;
