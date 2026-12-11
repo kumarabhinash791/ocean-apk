@@ -7,6 +7,7 @@
     <application
         android:name=".OceanApp"
         android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:hardwareAccelerated="true"
         android:label="OCEAN"
         android:supportsRtl="true"
