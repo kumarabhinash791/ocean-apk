@@ -1,445 +1,278 @@
 package com.ocean.app;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Bundle;
+import android.util.Base64;
+import android.util.Log;
 import android.view.View;
-import android.webkit.CookieManager;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.webkit.WebSettingsCompat;
-import androidx.webkit.WebViewFeature;
 
 import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebExtensionController;
 
 public class MainActivity extends AppCompatActivity {
-    private WebView wvUi;
-    private WebView wvTarget;
-    private WebView wvHost;
+    private static final String TAG = "OCEAN_GECKOVIEW";
+    private static final String TARGET_URL = "https://www.irctc.co.in/nget/train-search";
+    private static final String EXT_LOCATION = "resource://android/assets/extension/";
+    private static final String EXT_ID = "ocean-direct@ocean.app";
+    private static final String NATIVE_PORT = "oceanNative";
+
+    private GeckoView geckoView;
+    private GeckoSession session;
+    private WebExtension activeExtension;
+    private String extensionBaseUrl = null;
+
     private TextView tvStatus;
+    private Button btnFormTab;
+    private Button btnWebTab;
     private LinearLayout qrOverlay;
     private ImageView ivQr;
-
-    private static final long AUTOMATION_GRACE_MS = 8000L;
-    private Runnable pendingInjectTask = null;
+    private Button btnHideQr;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        geckoView = findViewById(R.id.geckoView);
         tvStatus = findViewById(R.id.tvStatus);
-        wvUi = findViewById(R.id.wvUi);
-        wvTarget = findViewById(R.id.wvTarget);
-        wvHost = findViewById(R.id.wvHost);
+        btnFormTab = findViewById(R.id.btnFormTab);
+        btnWebTab = findViewById(R.id.btnWebTab);
         qrOverlay = findViewById(R.id.qrOverlay);
         ivQr = findViewById(R.id.ivQr);
+        btnHideQr = findViewById(R.id.btnHideQr);
 
-        Button btnFormTab = findViewById(R.id.btnFormTab);
-        Button btnWebTab = findViewById(R.id.btnWebTab);
-        Button btnHideQr = findViewById(R.id.btnHideQr);
+        setStatus("Initializing GeckoView...");
 
-        OceanBridge bridge = new OceanBridge(this, wvUi, wvTarget, wvHost, tvStatus, qrOverlay, ivQr);
+        GeckoRuntime runtime = OceanApp.getGeckoRuntime(this);
+        session = new GeckoSession();
+        setupSessionDelegates(session);
+        session.open(runtime);
 
-        configureWebView(wvUi, bridge, true);
-        configureWebView(wvTarget, bridge, false);
-        configureWebView(wvHost, bridge, false);
-
-        initDirectHostWebView(wvHost);
-
-        wvTarget.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String u = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                if (u.startsWith("http://")) {
-                    view.loadUrl("https://" + u.substring("http://".length()));
-                    return true;
-                }
-                return false;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                if (url == null || !url.contains("irctc.co.in")) return;
-
-                if (pendingInjectTask != null) {
-                    view.removeCallbacks(pendingInjectTask);
-                }
-
-                final String mode = bridge.getActiveRunMode();
-                final boolean isFirstSearchPage = url.contains("train-search");
-                long delayMs = isFirstSearchPage ? AUTOMATION_GRACE_MS : 1000L;
-
-                if (isFirstSearchPage && tvStatus != null) {
-                    runOnUiThread(() -> tvStatus.setText("LOADING irctc · Waiting 8s..."));
-                }
-
-                pendingInjectTask = () -> {
-                    if (isFirstSearchPage && tvStatus != null) {
-                        runOnUiThread(() -> tvStatus.setText("AUTOMATING..."));
-                    }
-                    injectTargetAutomation(view, url, mode);
-                };
-                view.postDelayed(pendingInjectTask, delayMs);
-            }
-        });
-
-        wvUi.setWebViewClient(new WebViewClient());
-        wvUi.loadUrl("file:///android_asset/ui/index.html");
-
-        btnFormTab.setOnClickListener(v -> {
-            wvUi.setVisibility(View.VISIBLE);
-            wvTarget.setVisibility(View.GONE);
-        });
-
-        btnWebTab.setOnClickListener(v -> {
-            wvUi.setVisibility(View.GONE);
-            wvTarget.setVisibility(View.VISIBLE);
-        });
-
-        btnHideQr.setOnClickListener(v -> bridge.hideQr());
-    }
-
-    private String readAssetWithFallback(String name) {
-        String s = readAssetText("inject/" + name);
-        if (s == null || s.trim().isEmpty()) {
-            s = readAssetText(name);
+        if (geckoView != null) {
+            geckoView.setSession(session);
         }
-        return s != null ? s : "";
+
+        setupUiListeners();
+        setupBuiltInExtension(runtime.getWebExtensionController());
+        session.loadUri(TARGET_URL);
     }
 
-    private void initDirectHostWebView(WebView hostWebView) {
-        if (hostWebView == null) return;
-        hostWebView.setWebViewClient(new WebViewClient());
+    private void setStatus(String msg) {
+        if (tvStatus == null || msg == null) return;
+        runOnUiThread(() -> tvStatus.setText(msg));
+    }
 
-        StringBuilder html = new StringBuilder();
-        html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><script>\n");
+    private void showQrOverlay(@Nullable String rawQr) {
+        if (qrOverlay == null || ivQr == null || rawQr == null || rawQr.trim().isEmpty()) return;
+        runOnUiThread(() -> {
+            try {
+                String clean = rawQr.trim();
+                int commaIdx = clean.indexOf(',');
+                if (clean.startsWith("data:image") && commaIdx != -1) {
+                    clean = clean.substring(commaIdx + 1);
+                }
+                byte[] decoded = Base64.decode(clean, Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+                if (bmp != null) {
+                    ivQr.setImageBitmap(bmp);
+                    qrOverlay.setVisibility(View.VISIBLE);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to render QR image", e);
+            }
+        });
+    }
 
-        html.append(
-            "window.__hostFetchPending = new Map();\n" +
-            "window.__onHostFetchDone = function(id, raw) {\n" +
-            "  var res = window.__hostFetchPending.get(id);\n" +
-            "  if (!res) return;\n" +
-            "  window.__hostFetchPending.delete(id);\n" +
-            "  try {\n" +
-            "    var obj = typeof raw === 'string' ? JSON.parse(raw) : raw;\n" +
-            "    if (obj.error && !obj.status) {\n" +
-            "      res.reject(new TypeError(obj.error));\n" +
-            "      return;\n" +
-            "    }\n" +
-            "    var hdrs = new Headers(obj.headers || {});\n" +
-            "    var st = Number(obj.status || 0);\n" +
-            "    var isOpaque = obj.opaque === true;\n" +
-            "    res.resolve({\n" +
-            "      ok: st >= 200 && st < 300,\n" +
-            "      status: isOpaque ? 0 : st,\n" +
-            "      statusText: String(st),\n" +
-            "      url: obj.finalUrl || '',\n" +
-            "      type: isOpaque ? 'opaqueredirect' : 'basic',\n" +
-            "      headers: hdrs,\n" +
-            "      text: async function() { return String(obj.body || ''); },\n" +
-            "      json: async function() { return JSON.parse(obj.body || '{}'); }\n" +
-            "    });\n" +
-            "  } catch (e) {\n" +
-            "    res.reject(e);\n" +
-            "  }\n" +
-            "};\n" +
-            "window.fetch = function(input, init) {\n" +
-            "  var url = typeof input === 'string' ? input : (input && input.url) || '';\n" +
-            "  var opts = init || {};\n" +
-            "  return new Promise(function(resolve, reject) {\n" +
-            "    if (!window.OceanBridge || typeof window.OceanBridge.sendHostFetch !== 'function') {\n" +
-            "      reject(new TypeError('OceanBridge.sendHostFetch missing'));\n" +
-            "      return;\n" +
-            "    }\n" +
-            "    var id = 'hf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);\n" +
-            "    window.__hostFetchPending.set(id, { resolve: resolve, reject: reject });\n" +
-            "    var bodyOut = '';\n" +
-            "    var contentTypeOverride = '';\n" +
-            "    if (typeof URLSearchParams !== 'undefined' && opts.body instanceof URLSearchParams) {\n" +
-            "      bodyOut = opts.body.toString();\n" +
-            "      contentTypeOverride = 'application/x-www-form-urlencoded';\n" +
-            "    } else if (typeof FormData !== 'undefined' && opts.body instanceof FormData) {\n" +
-            "      var parts = [];\n" +
-            "      opts.body.forEach(function(v, k) {\n" +
-            "        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n" +
-            "      });\n" +
-            "      bodyOut = parts.join('&');\n" +
-            "      contentTypeOverride = 'application/x-www-form-urlencoded';\n" +
-            "    } else if (opts.body != null) {\n" +
-            "      bodyOut = String(opts.body);\n" +
-            "    }\n" +
-            "    var hdrObj = {};\n" +
-            "    if (opts.headers) {\n" +
-            "      if (typeof Headers !== 'undefined' && opts.headers instanceof Headers) {\n" +
-            "        opts.headers.forEach(function(v, k) { hdrObj[k] = v; });\n" +
-            "      } else {\n" +
-            "        hdrObj = Object.assign({}, opts.headers);\n" +
-            "      }\n" +
-            "    }\n" +
-            "    if (contentTypeOverride && !hdrObj['Content-Type'] && !hdrObj['content-type']) {\n" +
-            "      hdrObj['Content-Type'] = contentTypeOverride;\n" +
-            "    }\n" +
-            "    var packet = JSON.stringify({\n" +
-            "      url: url,\n" +
-            "      method: opts.method || 'GET',\n" +
-            "      headers: hdrObj,\n" +
-            "      body: bodyOut,\n" +
-            "      redirect: opts.redirect || 'follow'\n" +
-            "    });\n" +
-            "    window.OceanBridge.sendHostFetch(id, packet);\n" +
-            "  });\n" +
-            "};\n"
+    private void hideQrOverlay() {
+        if (qrOverlay == null) return;
+        runOnUiThread(() -> qrOverlay.setVisibility(View.GONE));
+    }
+
+    private void setupUiListeners() {
+        if (btnFormTab != null) {
+            btnFormTab.setOnClickListener(v -> {
+                if (session == null) return;
+                if (extensionBaseUrl != null && !extensionBaseUrl.isEmpty()) {
+                    String formUrl = extensionBaseUrl.endsWith("/")
+                            ? extensionBaseUrl + "ui/index.html"
+                            : extensionBaseUrl + "/ui/index.html";
+                    setStatus("Opening Form...");
+                    session.loadUri(formUrl);
+                } else {
+                    setStatus("Extension starting...");
+                }
+            });
+        }
+
+        if (btnWebTab != null) {
+            btnWebTab.setOnClickListener(v -> {
+                if (session == null) return;
+                setStatus("Loading irctc...");
+                session.loadUri(TARGET_URL);
+            });
+        }
+
+        if (btnHideQr != null) {
+            btnHideQr.setOnClickListener(v -> hideQrOverlay());
+        }
+    }
+
+    private void setupSessionDelegates(@NonNull GeckoSession s) {
+        s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+            @Override
+            public void onLocationChange(
+                    @NonNull GeckoSession geckoSession,
+                    @Nullable String url,
+                    @NonNull java.util.List<GeckoSession.PermissionDelegate.ContentPermission> perms,
+                    @NonNull Boolean hasUserGesture) {
+                if (url != null) {
+                    setStatus(url.contains("index.html") || url.contains("home_page.html")
+                            ? "Form Ready"
+                            : "irctc Ready");
+                }
+            }
+        });
+
+        s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override
+            public void onPageStart(@NonNull GeckoSession geckoSession, @NonNull String url) {
+                setStatus("Loading...");
+            }
+
+            @Override
+            public void onPageStop(@NonNull GeckoSession geckoSession, boolean success) {
+                if (!success) {
+                    setStatus("Load failed · Retry");
+                }
+            }
+        });
+    }
+
+    private void setupBuiltInExtension(WebExtensionController controller) {
+        if (controller == null) {
+            Log.e(TAG, "WebExtensionController is null");
+            setStatus("Extension controller error");
+            return;
+        }
+
+        controller.ensureBuiltIn(EXT_LOCATION, EXT_ID).accept(
+            extension -> {
+                activeExtension = extension;
+                if (extension == null) {
+                    Log.e(TAG, "ensureBuiltIn returned null extension");
+                    setStatus("Extension null");
+                    return;
+                }
+                extensionBaseUrl = extension.metaData != null ? extension.metaData.baseUrl : null;
+                Log.i(TAG, "Built-in extension loaded: " + extension.id + ", baseUrl=" + extensionBaseUrl);
+                attachMessageDelegate(extension);
+                setStatus("Ready · STANDBY");
+            },
+            err -> {
+                Log.e(TAG, "Failed to load built-in extension from " + EXT_LOCATION, err);
+                setStatus("Extension load error");
+            }
         );
+    }
 
-        html.append(readAssetWithFallback("qr_flow_filelog.js")).append("\n");
-        html.append(readAssetWithFallback("phonepe_qr.js")).append("\n");
-        html.append(readAssetWithFallback("paytm_qr.js")).append("\n");
-        html.append(readAssetWithFallback("razorpay_upi.js")).append("\n");
-        html.append(readAssetWithFallback("ipay_qr.js")).append("\n");
+    private void attachMessageDelegate(@NonNull WebExtension extension) {
+        extension.setMessageDelegate(new WebExtension.MessageDelegate() {
+            @Nullable
+            @Override
+            public GeckoResult<Object> onMessage(
+                    @NonNull String nativeApp,
+                    @NonNull Object message,
+                    @NonNull WebExtension.MessageSender sender) {
+                Log.d(TAG, "Message from extension (" + nativeApp + "): " + message);
 
-        html.append(
-            "window.__oceanPushPanelStatus = function(msg) {\n" +
-            "  if (window.OceanBridge) window.OceanBridge.pushStatus(String(msg || ''));\n" +
-            "};\n" +
-            "window.oceanDirectHost = {\n" +
-            "  status: function(msg) { if (window.OceanBridge) window.OceanBridge.pushStatus(String(msg || '')); },\n" +
-            "  showQr: function(qr) { if (window.OceanBridge) window.OceanBridge.showQr(String(qr || '')); },\n" +
-            "  hideQr: function() { if (window.OceanBridge) window.OceanBridge.hideQr(); }\n" +
-            "};\n" +
-            "window.__runAndroidDirectHost = async function(reqId, payload) {\n" +
-            "  var lastLog = '';\n" +
-            "  try {\n" +
-            "    var mode = String((payload && payload.mode) || 'phonepe').toLowerCase();\n" +
-            "    if (window.OceanBridge) window.OceanBridge.pushStatus('Direct Host: starting ' + mode + '...');\n" +
-            "    var TOK = (payload && payload.tokens) || {};\n" +
-            "    var wsUser = (payload && payload.wsUser) || '';\n" +
-            "    var clientTxnId = (payload && payload.clientTxnId) || '';\n" +
-            "    var Engine = typeof PhonePeQRHandlerJS !== 'undefined' ? PhonePeQRHandlerJS : null;\n" +
-            "    if (mode === 'paytm' && typeof PaytmQRHandlerJS !== 'undefined') Engine = PaytmQRHandlerJS;\n" +
-            "    if (mode === 'razorpay' && typeof RazorpayUPIHandlerJS !== 'undefined') Engine = RazorpayUPIHandlerJS;\n" +
-            "    if (mode === 'ipay' && typeof IpayQRHandlerJS !== 'undefined') Engine = IpayQRHandlerJS;\n" +
-            "    if (!Engine) throw new Error(mode + ' handler missing in Direct Host');\n" +
-            "    var opts = {};\n" +
-            "    if (payload && payload.vpa) opts.vpa = payload.vpa;\n" +
-            "    if (payload && payload.amount) opts.amount = payload.amount;\n" +
-            "    var engine = new Engine(wsUser, clientTxnId, TOK, function(m) {\n" +
-            "      lastLog = String(m || '');\n" +
-            "      if (window.OceanBridge) window.OceanBridge.pushStatus(lastLog);\n" +
-            "    }, opts);\n" +
-            "    var res = await engine.start_process();\n" +
-            "    if (!res || res === false) {\n" +
-            "      var reason = lastLog || (mode + ' failed');\n" +
-            "      if (window.OceanBridge) {\n" +
-            "        window.OceanBridge.pushStatus(reason);\n" +
-            "        window.OceanBridge.finishDirectHost(reqId, JSON.stringify({ ok: false, error: reason }));\n" +
-            "      }\n" +
-            "      return;\n" +
-            "    }\n" +
-            "    if (window.OceanBridge) window.OceanBridge.finishDirectHost(reqId, JSON.stringify(res));\n" +
-            "  } catch (e) {\n" +
-            "    var errMsg = (e && e.message) ? e.message : (lastLog || String(e));\n" +
-            "    if (window.OceanBridge) {\n" +
-            "      window.OceanBridge.pushStatus('Host err: ' + errMsg);\n" +
-            "      window.OceanBridge.finishDirectHost(reqId, JSON.stringify({ ok: false, error: errMsg }));\n" +
-            "    }\n" +
-            "  }\n" +
-            "};\n"
-        );
-        html.append("</script></body></html>");
+                if (message instanceof JSONObject) {
+                    JSONObject obj = (JSONObject) message;
+                    String action = obj.optString("action", "");
+                    String type = obj.optString("type", "");
+                    String key = !action.isEmpty() ? action : type;
 
-        hostWebView.loadDataWithBaseURL(
-                "https://www.wps.irctc.co.in/",
-                html.toString(),
-                "text/html",
-                "UTF-8",
-                null
+                    switch (key) {
+                        case "status":
+                        case "panel_status":
+                            setStatus(obj.optString("text", obj.optString("msg", "")));
+                            break;
+                        case "showQr":
+                            showQrOverlay(obj.optString("qr", obj.optString("data", "")));
+                            break;
+                        case "hideQr":
+                            hideQrOverlay();
+                            break;
+                        case "reloadTarget":
+                        case "openTarget":
+                            runOnUiThread(() -> {
+                                if (session != null) {
+                                    session.loadUri(TARGET_URL);
+                                }
+                            });
+                            break;
+                        case "openForm":
+                            runOnUiThread(() -> {
+                                if (session != null && extensionBaseUrl != null) {
+                                    String formUrl = extensionBaseUrl.endsWith("/")
+                                            ? extensionBaseUrl + "ui/index.html"
+                                            : extensionBaseUrl + "/ui/index.html";
+                                    session.loadUri(formUrl);
+                                }
+                            });
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                return null;
+            }
+        }, NATIVE_PORT);
+    }
+
+    public void sendToExtension(@NonNull JSONObject payload) {
+        if (activeExtension == null) {
+            Log.w(TAG, "Extension not ready yet");
+            return;
+        }
+        activeExtension.sendMessage(payload).accept(
+            reply -> Log.d(TAG, "Extension reply: " + reply),
+            err -> Log.e(TAG, "Failed sending message to extension", err)
         );
     }
 
     @Override
     public void onBackPressed() {
         if (qrOverlay != null && qrOverlay.getVisibility() == View.VISIBLE) {
-            qrOverlay.setVisibility(View.GONE);
+            hideQrOverlay();
             return;
         }
-        if (wvTarget != null && wvTarget.getVisibility() == View.VISIBLE) {
-            if (wvTarget.canGoBack()) {
-                wvTarget.goBack();
-                return;
-            }
-            if (wvUi != null) {
-                wvTarget.setVisibility(View.GONE);
-                wvUi.setVisibility(View.VISIBLE);
-                return;
-            }
+        if (session != null) {
+            session.goBack();
+            return;
         }
         super.onBackPressed();
     }
 
-    private void configureWebView(WebView wv, OceanBridge bridge, boolean isLocalFile) {
-        if (wv == null) return;
-        CookieManager cookieManager = CookieManager.getInstance();
-        cookieManager.setAcceptCookie(true);
-        cookieManager.setAcceptThirdPartyCookies(wv, true);
-
-        WebSettings settings = wv.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-
-        if (isLocalFile) {
-            settings.setAllowFileAccess(true);
-            settings.setAllowFileAccessFromFileURLs(true);
-            settings.setAllowUniversalAccessFromFileURLs(true);
-        } else {
-            // Real WebView Chrome version rakho, sirf "; wv)" aur "Version/x.x" hatao (sec-ch-ua match rahega)
-            String defaultUa = settings.getUserAgentString();
-            if (defaultUa != null && !defaultUa.isEmpty()) {
-                String cleanUa = defaultUa
-                        .replace("; wv)", ")")
-                        .replaceFirst("Version/\\d+\\.\\d+\\s+", "");
-                settings.setUserAgentString(cleanUa);
-            }
-            // Android WebView ka X-Requested-With: com.ocean.app header band karo
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
-            }
+    @Override
+    protected void onDestroy() {
+        if (session != null) {
+            session.close();
+            session = null;
         }
-
-        wv.setWebChromeClient(new WebChromeClient());
-        wv.addJavascriptInterface(bridge, "OceanBridge");
-    }
-
-    private void evalScript(WebView webView, String js) {
-        if (webView == null || js == null || js.trim().isEmpty()) return;
-        webView.post(() -> webView.evaluateJavascript(js, null));
-    }
-
-    public void injectTargetAutomation(WebView webView, String url, String mode) {
-        if (webView == null) return;
-        boolean isDirect = "direct".equalsIgnoreCase(mode);
-        boolean isBeta = "eticket".equalsIgnoreCase(mode) || (url != null && url.contains("/eticket"));
-        String injectFlag = isDirect
-                ? "__OCEAN_DIRECT_INJECTED__"
-                : (isBeta ? "__OCEAN_BETA_INJECTED__" : "__OCEAN_NGET_INJECTED__");
-
-        evalScript(webView, readAssetWithFallback("token-injector.js"));
-        evalScript(webView, readAssetWithFallback("chrome-shim.js"));
-
-        if (isDirect) {
-            String bookingDirect = readAssetWithFallback("booking_direct.js");
-            if (bookingDirect.trim().isEmpty()) {
-                if (tvStatus != null) {
-                    runOnUiThread(() -> tvStatus.setText("ASSET MISSING: booking_direct.js"));
-                }
-                return;
-            }
-            String ewalletDirect = readAssetWithFallback("ewallet_direct.js");
-            String directBoot = readAssetWithFallback("direct_book_boot.js");
-
-            String directBundle =
-                    "window.__OCEAN_DIRECT_BOOK__ = true;\n" +
-                    "if (!window.__OCEAN_DIRECT_LOADED__) {\n" +
-                    "  window.__OCEAN_DIRECT_LOADED__ = true;\n" +
-                    "  (function(){\n" +
-                    "    var loggedIn = Array.from(document.querySelectorAll('a.search_btn.loginText, a.loginText, a.search_btn, app-header a, label b')).some(function(el){\n" +
-                    "      var t = ((el.innerText || el.textContent || '') + '').replace(/\\s+/g, ' ').trim().toUpperCase();\n" +
-                    "      return t === 'LOGOUT' || t === 'LOG OUT' || /^LOGOUT\\b/.test(t);\n" +
-                    "    });\n" +
-                    "    if (!loggedIn) {\n" +
-                    "      try { localStorage.removeItem('ir:tokens'); } catch(_) {}\n" +
-                    "      window.__OCEAN_LOGIN_OK__ = false;\n" +
-                    "    } else {\n" +
-                    "      window.__OCEAN_LOGIN_OK__ = true;\n" +
-                    "    }\n" +
-                    "  })();\n" +
-                    bookingDirect + "\n" +
-                    "  if (typeof irctcDirectBookingJS !== 'undefined') window.irctcDirectBookingJS = irctcDirectBookingJS;\n" +
-                    (!ewalletDirect.trim().isEmpty()
-                            ? ewalletDirect + "\n  if (typeof EwalletDirectHandlerJS !== 'undefined') window.EwalletDirectHandlerJS = EwalletDirectHandlerJS;\n"
-                            : "") +
-                    directBoot + "\n" +
-                    "  try {\n" +
-                    "    for (var k of Object.getOwnPropertyNames(window)) {\n" +
-                    "      if (k.indexOf('__ocean') === 0 || k.indexOf('__OCEAN') === 0 || k.indexOf('__oc') === 0) {\n" +
-                    "        try { Object.defineProperty(window, k, { value: window[k], writable: true, configurable: true, enumerable: false }); } catch(_) {}\n" +
-                    "      }\n" +
-                    "    }\n" +
-                    "  } catch(_) {}\n" +
-                    "}\n";
-
-            evalScript(webView, directBundle);
-        }
-
-        String contentFile = isBeta ? "content_script_beta.js" : "content_script.js";
-        String contentCode = readAssetWithFallback(contentFile);
-        if (!contentCode.trim().isEmpty()) {
-            String wrappedContent =
-                    "(function(){\n" +
-                    "  if (window[" + JSONObject.quote(injectFlag) + "]) return;\n" +
-                    "  window[" + JSONObject.quote(injectFlag) + "] = true;\n" +
-                    "  try {\n" +
-                    "    (function(chrome){\n" +
-                    contentCode + "\n" +
-                    "    })(window.__ocRt || window.chrome);\n" +
-                    "  } catch (e) {\n" +
-                    "    if (window.OceanBridge) window.OceanBridge.pushStatus('Script err: ' + (e.message || e));\n" +
-                    "  }\n" +
-                    "})();";
-            evalScript(webView, wrappedContent);
-        }
-
-        if (!isDirect && url != null) {
-            String action = actionFromUrl(url);
-            if (action != null) {
-                String routeJs =
-                        "setTimeout(function(){" +
-                        "  if (typeof window.__oceanDispatchMessage === 'function') {" +
-                        "    window.__oceanDispatchMessage({ id: 'irctc', sender: 'android', beta: " + isBeta + ", msg: { type: " + JSONObject.quote(action) + ", data: null } });" +
-                        "  }" +
-                        "}, 800);";
-                evalScript(webView, routeJs);
-            }
-        }
-    }
-
-    private String actionFromUrl(String url) {
-        if (url.contains("booking-confirm")) return "showPnrAnimation";
-        if (url.contains("booking/train-list")) return "selectJourney";
-        if (url.contains("booking/psgninput")) return "fillPassengerDetails";
-        if (url.contains("booking/reviewBooking")) return "reviewBooking";
-        if (url.contains("payment/bkgPaymentOptions")) return "bkgPaymentOptions";
-        return null;
-    }
-
-    public String readAssetText(String assetPath) {
-        StringBuilder sb = new StringBuilder();
-        try (InputStream is = getAssets().open(assetPath);
-             BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line).append('\n');
-            }
-        } catch (IOException e) {
-            return null;
-        }
-        return sb.toString();
+        super.onDestroy();
     }
 }

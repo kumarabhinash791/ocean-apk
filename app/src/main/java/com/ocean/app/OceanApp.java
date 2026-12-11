@@ -1,0 +1,34 @@
+package com.ocean.app;
+
+import android.app.Application;
+import android.content.Context;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
+
+public class OceanApp extends Application {
+    private static final String TAG = "OCEAN_APP";
+    private static GeckoRuntime sRuntime;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        getGeckoRuntime(this);
+    }
+
+    public static synchronized GeckoRuntime getGeckoRuntime(@NonNull Context context) {
+        if (sRuntime == null) {
+            Context appCtx = context.getApplicationContext();
+            GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
+                    .javaScriptEnabled(true)
+                    .remoteDebuggingEnabled(false)
+                    .build();
+            sRuntime = GeckoRuntime.create(appCtx, settings);
+            Log.i(TAG, "GeckoRuntime initialized");
+        }
+        return sRuntime;
+    }
+}
