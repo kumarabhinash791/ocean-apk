@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' file: https: http: data: blob:; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob: https: http:; connect-src 'self' file: https: http: data: blob:;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OCEAN</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body class="view-modal">
+    <div id="appRoot" class="ocean-app">
+      <form id="oceanForm" autocomplete="off" class="ocean-form">
+        <div class="sr-only-controls" aria-hidden="true">
+          <span id="timerClock">00:00:00</span>
+        </div>
+
+        <div class="modal-layer" aria-live="polite">
+          <section class="modal-panel editor-panel modal-book is-active" data-modal="book" data-editor-panel="journey" aria-labelledby="book-title">
+            <header class="modal-head">
+              <div class="modal-title-row">
+                <span class="modal-logo" aria-hidden="true">O</span>
+                <h2 id="book-title"><span class="title-plus">+</span> BOOK A TICKET</h2>
+              </div>
+              <div class="modal-head-actions">
+                <button type="button" class="btn btn-sm btn-secondary" data-action="open-tickets">Tickets</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-action="open-accounts">IDs</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-action="open-payment">Payment</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-action="open-history">History</button>
+              </div>
+            </header>
+
+            <div class="book-search-row">
+              <label class="field field-station">
+                <span>FROM</span>
+                <input type="text" id="from-station-input" name="from-station" placeholder="e.g. LTT" autocomplete="off" />
+              </label>
+              <button type="button" class="icon-btn swap-btn" data-action="book-swap" aria-label="Swap stations" title="Swap">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11l-2.5-2.5 1.4-1.4L22.8 8l-5.9 4.9-1.4-1.4L19 9H8V7Zm8 10H5l2.5 2.5-1.4 1.4L1.2 16l5.9-4.9 1.4 1.4L5 15h11v2Z"/></svg>
+              </button>
+              <label class="field field-station">
+                <span>TO</span>
+                <input type="text" id="destination-station-input" name="destination-station" placeholder="e.g. BSB" autocomplete="off" />
+              </label>
+              <label class="field field-date">
+                <span>DATE</span>
+                <input type="date" id="journey-date" name="journey-date" />
+              </label>
+              <button type="button" id="search-trains-btn" class="btn btn-primary" data-action="search-trains">Search</button>
+            </div>
+
+            <div class="book-train-row">
+              <label class="field field-grow">
+                <span>TRAIN</span>
+                <input type="text" id="train-no" name="train-no" placeholder="Type a train number or name" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>CLASS</span>
+                <select name="class" id="journey-class-input">
+                  <option value="">- Select -</option>
+                  <option value="1A">AC First Class (1A)</option>
+                  <option value="2A">AC 2 Tier (2A)</option>
+                  <option value="3A">AC 3 Tier (3A)</option>
+                  <option value="SL">Sleeper (SL)</option>
+                  <option value="3E">AC 3 Economy (3E)</option>
+                  <option value="CC">AC Chair car (CC)</option>
+                  <option value="2S">Second Sitting (2S)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>QUOTA</span>
+                <select name="Quota" id="quota-input">
+                  <option value="GN">GENERAL</option>
+                  <option value="TQ" selected>TATKAL</option>
+                  <option value="PT">PREMIUM TATKAL</option>
+                  <option value="LD">LADIES</option>
+                  <option value="SR">LOWER BERTH/SR.CITIZEN</option>
+                </select>
+              </label>
+            </div>
+
+            <section class="book-section">
+              <div class="section-title">
+                <h3>PASSENGER INFORMATION (Max 6)</h3>
+              </div>
+              <div class="psg-table">
+                <div class="psg-head">
+                  <span>S.NO</span>
+                  <span>FULL NAME</span>
+                  <span>AGE</span>
+                  <span>GENDER</span>
+                  <span>BERTH PREF</span>
+                  <span>FOOD</span>
+                  <span></span>
+                </div>
+                <div id="passengerRows" class="passenger-rows"></div>
+              </div>
+              <button type="button" id="addPassengerBtn" class="btn btn-add-psg" data-action="add-passenger">+ Add passenger</button>
+            </section>
+
+            <section class="book-section">
+              <div class="section-title">
+                <h3>CONTACT • BANK • OPTIONS</h3>
+              </div>
+              <div class="book-options-grid">
+                <label class="field">
+                  <span>IRCTC ID</span>
+                  <select id="credentialSelect">
+                    <option value="">- Select -</option>
+                  </select>
+                </label>
+                <label class="field field-mobile">
+                  <span>MOBILE (+91)</span>
+                  <div class="inline-row">
+                    <input type="text" id="mobileNumber" name="mobileNumber" maxlength="10" placeholder="9876543210" />
+                    <button type="button" class="icon-btn" data-action="random-mobile" title="Random mobile">🎲</button>
+                  </div>
+                </label>
+                <label class="field">
+                  <span>MAX PT FARE</span>
+                  <input type="text" id="maxPtFare" placeholder="Optional" inputmode="numeric" />
+                </label>
+                <label class="field">
+                  <span>BANK / GATEWAY</span>
+                  <select id="paymentSelect">
+                    <option value="">- Select -</option>
+                  </select>
+                </label>
+                <label class="field field-wide">
+                  <span>ALTERNATE BANK / GATEWAY</span>
+                  <select id="journeyBackupGateway">
+                    <option value="">- Select a Bank / Gateway first -</option>
+                    <option value="IRCUPIID">IRCTC UPI ID</option>
+                    <option value="IRCUPIQR">IRCTC QR</option>
+                    <option value="IRCWA">IRCTC eWallet</option>
+                    <option value="PHONEPEUPIQR">PhonePe QR</option>
+                    <option value="PAYTMUPIQR">Paytm QR</option>
+                    <option value="RAZORPAYUPI">RazorPay UPI ID</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="book-toggles-list">
+                <div class="toggle-row-2col">
+                  <label class="switch-row" for="optAutoUpgradation">
+                    <span class="switch-label">Auto Upgradation</span>
+                    <span class="switch-control">
+                      <input type="checkbox" id="optAutoUpgradation" />
+                      <span class="switch-track"></span>
+                    </span>
+                  </label>
+                  <label class="switch-row" for="optCaptchaManual">
+                    <span class="switch-label">Fill captcha manually</span>
+                    <span class="switch-control">
+                      <input type="checkbox" id="optCaptchaManual" />
+                      <span class="switch-track"></span>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="toggle-row-2col">
+                  <div class="yn-row">
+                    <span class="switch-label">Travel Insurance</span>
+                    <div class="yn-group" role="group" aria-label="Travel Insurance">
+                      <label class="yn-opt">
+                        <input type="radio" name="travelInsurance" value="1" />
+                        <span>YES</span>
+                      </label>
+                      <label class="yn-opt">
+                        <input type="radio" name="travelInsurance" value="0" checked />
+                        <span>NO</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="yn-row">
+                    <span class="switch-label">Food</span>
+                    <div class="yn-group" role="group" aria-label="Food">
+                      <label class="yn-opt">
+                        <input type="radio" name="foodOpt" value="1" />
+                        <span>YES</span>
+                      </label>
+                      <label class="yn-opt">
+                        <input type="radio" name="foodOpt" value="0" checked />
+                        <span>NO</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="switch-row switch-row-full" for="optConfirmBerths">
+                  <span class="switch-label">Book only if confirmed berths available</span>
+                  <span class="switch-control">
+                    <input type="checkbox" id="optConfirmBerths" checked />
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+              </div>
+            </section>
+
+            <footer class="book-footer-bar">
+              <label class="field field-grow">
+                <span>TICKET_NAME</span>
+                <input type="text" id="journey-profile-name" placeholder="e.g. bwn_kan_skhan" />
+              </label>
+              <label class="field">
+                <span>Mode</span>
+                <select id="runMode">
+                  <option value="direct" selected>Direct API</option>
+                  <option value="nget">Classic</option>
+                  <option value="eticket">Beta</option>
+                </select>
+              </label>
+              <button type="button" id="saveJourneyBtn" class="btn btn-primary">SAVE</button>
+              <button type="button" id="startRunBtn" class="btn btn-secondary">Launch</button>
+            </footer>
+
+            <div class="sr-only-controls" aria-hidden="true">
+              <input type="text" id="boarding-station-input" name="boarding-station" />
+              <input type="text" id="email" name="email" />
+              <input type="radio" name="AvailabilityCheck" value="A" id="AvailabilityCheck-1" checked />
+              <input type="text" id="slbooktime" name="slbooktime" value="10:59:59" />
+              <input type="text" id="acbooktime" name="acbooktime" value="09:59:59" />
+              <input type="text" id="gnbooktime" name="gnbooktime" value="07:59:59" />
+              <input type="text" id="Infant-name-1" />
+              <select id="Infant-age-1"><option value="0">0</option></select>
+              <select id="Infant-gender-1"><option value=""></option></select>
+              <select id="journeySelect"><option value=""></option></select>
+            </div>
+          </section>
+
+          <section class="modal-panel editor-panel modal-tickets" data-modal="tickets">
+            <header class="modal-head tickets-head">
+              <h2>Total Ticket <span id="ticketsTotalCount" class="count-pill">00</span></h2>
+              <button type="button" class="btn btn-sm btn-primary" data-action="book-open">+ New Ticket</button>
+            </header>
+            <section class="card card-wide tickets-card">
+              <div class="table-shell tickets-table-shell">
+                <div class="table-head table-ticket">
+                  <span>TRAIN NO</span><span>Name</span><span>From</span><span>To</span><span>Date</span><span>QT</span><span>CLS</span><span>Open</span><span>Edit</span><span>Delete</span>
+                </div>
+                <div id="ticketsList" class="table-body tickets-table-body"></div>
+                <div id="ticketsEmpty" class="empty-state"><strong>No saved tickets yet</strong></div>
+              </div>
+            </section>
+          </section>
+
+          <section class="modal-panel editor-panel modal-accounts" data-modal="accounts">
+            <header class="modal-head accounts-head">
+              <h2>ADD IRCTC ID</h2>
+              <button type="button" class="btn btn-sm btn-secondary" data-action="book-open">Back to Form</button>
+            </header>
+            <div class="accounts-add-bar">
+              <label class="field accounts-field-id">
+                <span>User ID</span>
+                <input type="text" id="irctc-login" name="irctc-login" placeholder="IRCTC username" autocomplete="off" />
+              </label>
+              <label class="field accounts-field-pass">
+                <span>Password</span>
+                <input type="text" id="irctc-password" name="irctc-password" placeholder="Password" autocomplete="off" />
+              </label>
+              <button type="button" class="btn btn-primary accounts-add-btn" id="saveCredentialBtn">Add IRCTC</button>
+            </div>
+            <section class="card card-wide accounts-table-card">
+              <div class="accounts-table-wrap">
+                <div class="list-row list-header accounts-list-header">
+                  <span>User ID</span><span>Password</span><span>Status</span><span>Delete</span>
+                </div>
+                <div id="accountsList" class="table-body accounts-table-body"></div>
+                <div id="accountsEmpty" class="empty-state"><p>No accounts yet.</p></div>
+              </div>
+              <div class="accounts-foot">
+                <div class="accounts-stats">
+                  <span>Total: <b id="accountsCount" class="stat-total">0</b></span>
+                  <span>Active: <b id="accountsActiveCount" class="stat-active">0</b></span>
+                  <span>DeActive: <b id="accountsInactiveCount" class="stat-inactive">0</b></span>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <section class="modal-panel editor-panel modal-payment" data-modal="payment">
+            <header class="modal-head">
+              <h2>PAYMENT METHODS</h2>
+              <button type="button" class="btn btn-sm btn-secondary" data-action="book-open">Back to Form</button>
+            </header>
+            <div class="panel-toolbar">
+              <label class="field">
+                <span>Gateway</span>
+                <select name="paymentMethod" id="paymentMethod">
+                  <option value="IRCUPIID">IRCTC UPI ID</option>
+                  <option value="IRCUPIQR">IRCTC QR</option>
+                  <option value="IRCWA">IRCTC eWallet</option>
+                  <option value="PAYTMUPIID">Paytm UPI ID</option>
+                  <option value="PAYTMUPIQR">Paytm QR</option>
+                  <option value="PHONEPEUPIQR">PhonePe QR</option>
+                  <option value="RAZORPAYUPI">RazorPay UPI ID</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Backup</span>
+                <select name="backupPaymentMethod" id="backupPaymentMethod">
+                  <option value="">--None--</option>
+                  <option value="IRCUPIQR">IRCTC QR</option>
+                  <option value="IRCWA">IRCTC eWallet</option>
+                  <option value="PHONEPEUPIQR">PhonePe QR</option>
+                  <option value="PAYTMUPIQR">Paytm QR</option>
+                  <option value="RAZORPAYUPI">RazorPay UPI ID</option>
+                </select>
+              </label>
+              <label class="field field-wide" id="vpaField">
+                <span>UPI</span>
+                <input type="text" id="vpa" name="vpa" placeholder="e.g. 9000xxxx11@paytm" />
+              </label>
+            </div>
+            <div class="button-row">
+              <button type="button" id="savePaymentBtn" class="btn btn-primary">Save</button>
+              <button type="button" id="deletePaymentBtn" class="btn btn-ghost danger">Delete</button>
+            </div>
+            <section class="card card-wide">
+              <div id="paymentsList" class="table-body"></div>
+              <div id="paymentsEmpty" class="empty-state"><p>No payment methods yet.</p></div>
+            </section>
+          </section>
+
+          <section id="runsDrawer" class="modal-panel editor-panel modal-runs modal-history" data-modal="history">
+            <header class="modal-head">
+              <h2>HISTORY</h2>
+              <button type="button" class="btn btn-sm btn-secondary" data-action="book-open">Back to Form</button>
+            </header>
+            <section class="card card-wide history-card">
+              <div id="historyList" class="history-list"></div>
+              <div id="historyEmpty" class="empty-state"><strong>No bookings yet</strong></div>
+              <div class="button-row history-foot">
+                <button type="button" class="btn btn-secondary danger" data-action="history-clear">Clear history</button>
+              </div>
+            </section>
+          </section>
+        </div>
+      </form>
+
+      <div id="trainSearchModal" style="display:none;position:fixed;inset:12px;z-index:20000;background:#071426;border:1px solid rgba(45,160,170,0.45);border-radius:14px;padding:12px;color:#e8eef5;overflow:auto;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <strong id="trainSearchTitle" style="color:#2dd4bf;font-size:14px;">Trains</strong>
+          <button type="button" id="closeTrainSearchBtn" class="btn btn-sm btn-secondary">Close</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:12px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span>Quota:</span>
+            <label><input type="radio" name="apk_search_quota" value="GN" /> GN</label>
+            <label><input type="radio" name="apk_search_quota" value="TQ" checked /> TQ</label>
+            <label><input type="radio" name="apk_search_quota" value="PT" /> PT</label>
+          </div>
+          <button type="button" id="apkAvlSelectBtn" class="btn btn-sm btn-primary">Apply to Form</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;font-size:12px;">
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(5,16,30,0.85);border:1px solid rgba(45,160,170,0.3);">
+            <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Seat Status</div>
+            <div id="apkSeatStatusBox" style="font-weight:700;color:#e2e8f0;margin-top:2px;">—</div>
+          </div>
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(5,16,30,0.85);border:1px solid rgba(45,160,170,0.3);">
+            <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Fare</div>
+            <div id="apkFareBox" style="font-weight:700;color:#2dd4bf;margin-top:2px;">—</div>
+          </div>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">Class par tap = Seat &amp; Fare check · Apply to Form = Form fill</div>
+        <div id="trainSearchList" style="display:grid;gap:8px;"></div>
+      </div>
+
+      <div id="toast" class="toast" hidden></div>
+    </div>
+
+    <script src="./android-ui-bridge.js"></script>
+    <script src="./stations.js"></script>
+    <script src="./ort.min.js"></script>
+    <script src="./erail_captcha_ocr.js"></script>
+    <script src="./renderer.js"></script>
+  </body>
+</html>
