@@ -1,1 +1,60 @@
-
+{
+  "manifest_version": 2,
+  "name": "OCEAN Direct Engine",
+  "version": "1.1.1",
+  "description": "OCEAN GeckoView WebExtension for pdftool automation",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ocean-direct@ocean.app",
+      "strict_min_version": "120.0"
+    }
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "webRequest",
+    "webRequestBlocking",
+    "https://www.pdftool.co.in/*",
+    "https://pdftool.co.in/*",
+    "https://www.wps.pdftool.co.in/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "OCEAN Form",
+    "default_popup": "ui/index.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.pdftool.co.in/nget/*",
+        "https://pdftool.co.in/nget/*"
+      ],
+      "js": [
+        "inject/token-injector.js",
+        "inject/booking_direct.js",
+        "inject/ewallet_direct.js",
+        "inject/direct_book_boot.js",
+        "inject/content_script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.pdftool.co.in/eticket/*",
+        "https://pdftool.co.in/eticket/*"
+      ],
+      "js": [
+        "inject/token-injector.js",
+        "inject/content_script_beta.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
