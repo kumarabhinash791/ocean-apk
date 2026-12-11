@@ -25,7 +25,7 @@ import org.mozilla.geckoview.WebExtensionController;
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "OCEAN_GECKOVIEW";
-    private static final String TARGET_URL = "https://www.pdftool.co.in/nget/train-search";
+    private static final String TARGET_URL = "https://www.irctc.co.in/nget/train-search";
     private static final String EXT_LOCATION = "resource://android/assets/extension/";
     private static final String EXT_ID = "ocean-direct@ocean.app";
     private static final String NATIVE_PORT = "oceanNative";
@@ -56,10 +56,21 @@ public class MainActivity extends AppCompatActivity {
         btnHideQr = findViewById(R.id.btnHideQr);
 
         setupUiListeners();
+
+        if (OceanApp.sInitError != null) {
+            setStatus("Runtime ERR: " + OceanApp.sInitError);
+            return;
+        }
+
         setStatus("Initializing GeckoView...");
 
         try {
             GeckoRuntime runtime = OceanApp.getGeckoRuntime(this);
+            if (runtime == null) {
+                setStatus("Runtime null: " + (OceanApp.sInitError != null ? OceanApp.sInitError : "unknown"));
+                return;
+            }
+
             session = new GeckoSession();
             setupSessionDelegates(session);
             session.open(runtime);
@@ -69,7 +80,6 @@ public class MainActivity extends AppCompatActivity {
             }
 
             setupBuiltInExtension(runtime.getWebExtensionController());
-            session.loadUri(TARGET_URL);
         } catch (Throwable t) {
             Log.e(TAG, "Startup crash caught in MainActivity", t);
             String errMsg = t.getClass().getSimpleName() + ": " + (t.getMessage() != null ? t.getMessage() : "unknown");
@@ -127,7 +137,7 @@ public class MainActivity extends AppCompatActivity {
         if (btnWebTab != null) {
             btnWebTab.setOnClickListener(v -> {
                 if (session == null) return;
-                setStatus("Loading pdftool...");
+                setStatus("Loading irctc...");
                 session.loadUri(TARGET_URL);
             });
         }
@@ -148,7 +158,7 @@ public class MainActivity extends AppCompatActivity {
                 if (url != null) {
                     setStatus(url.contains("index.html") || url.contains("home_page.html")
                             ? "Form Ready"
-                            : "pdftool Ready");
+                            : "irctc Ready");
                 }
             }
         });
@@ -172,6 +182,7 @@ public class MainActivity extends AppCompatActivity {
         if (controller == null) {
             Log.e(TAG, "WebExtensionController is null");
             setStatus("Extension controller error");
+            if (session != null) session.loadUri(TARGET_URL);
             return;
         }
 
@@ -181,17 +192,24 @@ public class MainActivity extends AppCompatActivity {
                 if (extension == null) {
                     Log.e(TAG, "ensureBuiltIn returned null extension");
                     setStatus("Extension null");
+                    if (session != null) session.loadUri(TARGET_URL);
                     return;
                 }
                 extensionBaseUrl = extension.metaData != null ? extension.metaData.baseUrl : null;
                 Log.i(TAG, "Built-in extension loaded: " + extension.id + ", baseUrl=" + extensionBaseUrl);
                 attachMessageDelegate(extension);
                 setStatus("Ready · STANDBY");
+                if (session != null) {
+                    session.loadUri(TARGET_URL);
+                }
             },
             err -> {
                 Log.e(TAG, "Failed to load built-in extension from " + EXT_LOCATION, err);
                 String msg = err != null ? (err.getClass().getSimpleName() + ": " + err.getMessage()) : "unknown";
                 setStatus("Ext ERR: " + msg);
+                if (session != null) {
+                    session.loadUri(TARGET_URL);
+                }
             }
         );
     }
