@@ -82,7 +82,8 @@ public class MainActivity extends AppCompatActivity {
             setupBuiltInExtension(runtime.getWebExtensionController());
         } catch (Throwable t) {
             Log.e(TAG, "Startup crash caught in MainActivity", t);
-            String errMsg = t.getClass().getSimpleName() + ": " + (t.getMessage() != null ? t.getMessage() : "unknown");
+            String errMsg = t.getClass().getSimpleName() + ": "
+                    + (t.getMessage() != null ? t.getMessage() : "unknown");
             setStatus("ERR: " + errMsg);
         }
     }
