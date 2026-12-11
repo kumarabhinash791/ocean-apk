@@ -7,9 +7,13 @@ buildscript {
         classpath 'com.android.tools.build:gradle:8.2.2'
     }
 }
+
 allprojects {
     repositories {
         google()
         mavenCentral()
+        maven {
+            url "https://maven.mozilla.org/maven2/"
+        }
     }
 }
