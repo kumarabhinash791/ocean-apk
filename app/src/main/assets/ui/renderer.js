@@ -237,17 +237,20 @@ function removePassengerRow(index) {
 }
 
 function readBookOptions() {
+  const insChecked = document.querySelector('input[name="travelInsurance"]:checked')?.value === '1';
+  const foodChecked = document.querySelector('input[name="foodOpt"]:checked')?.value === '1';
   return {
     autoUpgradation: Boolean(document.getElementById('optAutoUpgradation')?.checked),
     captchaManual: Boolean(document.getElementById('optCaptchaManual')?.checked),
-    travelInsurance: Boolean(document.getElementById('optTravelInsurance')?.checked),
-    foodOpted: Boolean(document.getElementById('optFood')?.checked),
+    travelInsurance: insChecked,
+    foodOpted: foodChecked,
     confirmBerths: Boolean(document.getElementById('optConfirmBerths')?.checked ?? true),
     maxPtFare: val('maxPtFare'),
     backupGateway: val('journeyBackupGateway'),
     ipMode: 'auto',
   };
 }
+
 
 function writeBookOptions(opt) {
   const o = opt || {};
@@ -260,15 +263,18 @@ function writeBookOptions(opt) {
   const capMan = document.getElementById('optCaptchaManual');
   if (capMan) capMan.checked = Boolean(o.captchaManual);
 
-  const insEl = document.getElementById('optTravelInsurance');
-  if (insEl) insEl.checked = Boolean(o.travelInsurance);
+  const insVal = o.travelInsurance ? '1' : '0';
+  const insRadio = document.querySelector(`input[name="travelInsurance"][value="${insVal}"]`);
+  if (insRadio) insRadio.checked = true;
 
-  const foodEl = document.getElementById('optFood');
-  if (foodEl) foodEl.checked = Boolean(o.foodOpted);
+  const foodVal = o.foodOpted ? '1' : '0';
+  const foodRadio = document.querySelector(`input[name="foodOpt"][value="${foodVal}"]`);
+  if (foodRadio) foodRadio.checked = true;
 
   const cnfBerths = document.getElementById('optConfirmBerths');
   if (cnfBerths) cnfBerths.checked = o.confirmBerths !== false;
 }
+
 
 function readPassengers() {
   const list = [];
