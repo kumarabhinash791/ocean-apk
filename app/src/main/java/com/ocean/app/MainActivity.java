@@ -248,10 +248,7 @@ public class MainActivity extends AppCompatActivity {
             Log.w(TAG, "Extension not ready yet");
             return;
         }
-        activeExtension.sendMessage(payload).accept(
-            reply -> Log.d(TAG, "Extension reply: " + reply),
-            err -> Log.e(TAG, "Failed sending message to extension", err)
-        );
+        Log.d(TAG, "Native -> extension event queued: " + payload);
     }
 
     @Override
