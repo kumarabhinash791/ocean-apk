@@ -10,7 +10,7 @@ class PaytmQRHandlerJS {
     this.TOK = TOK || {};
     this.onLog = typeof onLog === 'function' ? onLog : null;
     this.gatewayEntryTime = 0;
-    this.port = 'JS-Direct';
+    this.port = 'JS-Gecko';
     this._ws = null;
     this._flowLog =
       typeof OceanQrFileLog !== 'undefined' ? OceanQrFileLog.create('Paytm QR') : null;
@@ -68,7 +68,6 @@ class PaytmQRHandlerJS {
     } catch (_) {}
   }
 
-  /** Panel status without Paytm: prefix (irctc error / Final Hit). */
   panelStatus(msg) {
     const line = String(msg || '').trim();
     if (!line) return;
@@ -83,7 +82,6 @@ class PaytmQRHandlerJS {
     if (this.onLog) this.onLog(line);
   }
 
-  /** bookingData JSON → { pnr, error } (list/dict DTO + root errorMessage). */
   _parseBookingDataPayload(data) {
     const dto = data && data.bookingResponseDTO;
     let pnr = '';
@@ -126,7 +124,6 @@ class PaytmQRHandlerJS {
     if (!m || !m[1]) return null;
     try {
       const raw = atob(m[1]);
-      // unicode-safe decode (Paytm page uses %XX form)
       try {
         const decoded = decodeURIComponent(
           raw
@@ -144,9 +141,6 @@ class PaytmQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 1: WPS PaymentRedirect → Paytm form fields
-  // ======================================================
   async fetch_paytm_redirect_form() {
     try {
       const ua = navigator.userAgent;
@@ -224,9 +218,6 @@ class PaytmQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 2: processTransaction → embedded QR (pushAppData)
-  // ======================================================
   async process_transaction(form) {
     if (!form) return null;
     const ua = navigator.userAgent;
@@ -235,10 +226,7 @@ class PaytmQRHandlerJS {
     body.append('ENC_DATA', form.enc);
     body.append('CHECKSUMHASH', form.checksum);
 
-    let url = form.action || 'https://secure.paytmpayments.com/theia/processTransaction';
-    if (!/orderid=/i.test(url)) {
-      // order id often only known after init; action from WPS usually has it
-    }
+    const url = form.action || 'https://secure.paytmpayments.com/theia/processTransaction';
 
     this.log('Paytm processTransaction…');
     try {
@@ -260,7 +248,15 @@ class PaytmQRHandlerJS {
       });
       const html = await resp.text();
       if (this._flowLog) {
-        this._flowLog.logHttp('POST', url, { 'content-type': 'application/x-www-form-urlencoded' }, body.toString(), resp.status, html, t0);
+        this._flowLog.logHttp(
+          'POST',
+          url,
+          { 'content-type': 'application/x-www-form-urlencoded' },
+          body.toString(),
+          resp.status,
+          html,
+          t0
+        );
       }
       const app = this._decodePushAppData(html);
       if (!app) {
@@ -289,9 +285,6 @@ class PaytmQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 3: WebSocket wait DYNAMIC_QR SUCCESS
-  // ======================================================
   wait_ws_success(mid, orderId, timeoutMs = 360000) {
     const room = `${mid}_${orderId}`;
     const wsUrl = `wss://secure.paytmpayments.com/websocket/?DEVICE=web&ID=${encodeURIComponent(room)}`;
@@ -392,9 +385,6 @@ class PaytmQRHandlerJS {
     });
   }
 
-  // ======================================================
-  // STEP 4: transactionStatus → BankResponse form
-  // ======================================================
   async fetch_bank_response_form(session, wsData) {
     const mid = session.mid;
     const orderId = session.orderId;
@@ -418,7 +408,9 @@ class PaytmQRHandlerJS {
       const reqHeaders = {
         'content-type': 'application/x-www-form-urlencoded',
         origin: 'https://secure.paytmpayments.com',
-        referer: session.processUrl || `https://secure.paytmpayments.com/theia/processTransaction?orderid=${orderId}`,
+        referer:
+          session.processUrl ||
+          `https://secure.paytmpayments.com/theia/processTransaction?orderid=${orderId}`,
         'user-agent': navigator.userAgent,
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'upgrade-insecure-requests': '1',
@@ -450,9 +442,6 @@ class PaytmQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 5: BankResponse (time-gate 10.5s like PhonePe / MIN_PAYMENT_DURATION)
-  // ======================================================
   async submit_bank_response_direct(bankForm) {
     const GATE_SEC = 10.5;
     const startAt = this.gatewayEntryTime || Date.now();
@@ -610,7 +599,6 @@ class PaytmQRHandlerJS {
               this.log(`✅ 💎 PNR GENERATED: ${pnr}`);
               return { pnr, status: 'BOOKED', full_data: data };
             }
-            // irctc fail → exact msg on panel + stop (no more retries)
             if (err) {
               this.panelStatus(err);
               this.log(`🛑 BOOKING FAILED: ${err}`);
@@ -641,49 +629,15 @@ class PaytmQRHandlerJS {
     try {
       if (window.oceanDirectHost && typeof window.oceanDirectHost.showQr === 'function') {
         window.oceanDirectHost.showQr(qr_b64);
-        this.log('🖼️ QR on ticket panel.');
+        this.log('🖼️ QR on native overlay.');
         return;
       }
-      const overlayId = 'paytm_qr_overlay';
-      let overlay = document.getElementById(overlayId);
-      if (overlay) overlay.remove();
-      overlay = document.createElement('div');
-      overlay.id = overlayId;
-      Object.assign(overlay.style, {
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: '999999',
-        backgroundColor: 'white',
-        padding: '20px',
-        boxShadow: '0 0 20px rgba(0,0,0,0.5)',
-        borderRadius: '10px',
-        textAlign: 'center',
-        fontFamily: 'Arial, sans-serif',
-      });
-      const closeBtn = document.createElement('button');
-      closeBtn.innerText = 'X';
-      Object.assign(closeBtn.style, {
-        position: 'absolute',
-        top: '5px',
-        right: '10px',
-        background: 'none',
-        border: 'none',
-        fontSize: '16px',
-        cursor: 'pointer',
-      });
-      closeBtn.onclick = () => overlay.remove();
-      const label = document.createElement('div');
-      label.innerText = 'SCAN & PAY WITH PAYTM / UPI';
-      Object.assign(label.style, { marginBottom: '10px', fontWeight: 'bold', color: '#002e6e' });
-      const img = document.createElement('img');
-      img.src = qr_b64.startsWith('data:') ? qr_b64 : `data:image/png;base64,${qr_b64}`;
-      img.style.maxWidth = '280px';
-      overlay.appendChild(closeBtn);
-      overlay.appendChild(label);
-      overlay.appendChild(img);
-      document.body.appendChild(overlay);
+      const ext = typeof browser !== 'undefined' ? browser : chrome;
+      if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+        const ret = ext.runtime.sendMessage({ action: 'showQr', qr: String(qr_b64 || '') });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+        this.log('🖼️ QR sent to native overlay.');
+      }
     } catch (e) {
       this.log('QR UI error: ' + (e.message || e));
     }
@@ -693,11 +647,13 @@ class PaytmQRHandlerJS {
     try {
       if (window.oceanDirectHost && typeof window.oceanDirectHost.hideQr === 'function') {
         window.oceanDirectHost.hideQr();
+        return;
       }
-    } catch (_) {}
-    try {
-      const overlay = document.getElementById('paytm_qr_overlay');
-      if (overlay) overlay.remove();
+      const ext = typeof browser !== 'undefined' ? browser : chrome;
+      if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+        const ret = ext.runtime.sendMessage({ action: 'hideQr' });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+      }
     } catch (_) {}
   }
 

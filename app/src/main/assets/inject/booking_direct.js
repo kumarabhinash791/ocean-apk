@@ -3,7 +3,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
     constructor(TOK, onLog) {
       this.TOK = TOK || {};
       this.BASE = 'https://www.irctc.co.in';
-      this.port = 'JS-Direct';
+      this.port = 'JS-Gecko';
       this.onLog = typeof onLog === 'function' ? onLog : null;
       this.lastClientTxnId = null;
     }
@@ -32,7 +32,9 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
           }
         } else if (typeof localStorage !== 'undefined') {
           const raw =
-            localStorage.getItem('ir:tokens') || sessionStorage.getItem('ir:tokens') || '';
+            localStorage.getItem('ir:tokens') ||
+            (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ir:tokens') : '') ||
+            '';
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
@@ -210,8 +212,7 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
     makeHeaders(referer, csrf, url = '') {
       this.syncFreshTokens();
       const tokenCsrf = this.TOK.csrf || csrf || '';
-      const resolvedReferer =
-        referer || `${this.BASE}${this.refererPathForUrl(url)}`;
+      const resolvedReferer = referer || `${this.BASE}${this.refererPathForUrl(url)}`;
       const headers = {
         accept: 'application/json, text/plain, */*',
         'accept-language': 'en-US,en;q=0.9',
@@ -396,7 +397,6 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
       const headers = this.makeHeaders(referer, this.TOK.csrf, url);
       const payloadStr =
         body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body);
-      const cookieStr = typeof document !== 'undefined' ? document.cookie || '' : '';
 
       try {
         const targetRefPath = this.refererPathForUrl(url);
@@ -408,41 +408,6 @@ if (typeof window.irctcDirectBookingJS === 'undefined') {
           history.replaceState(history.state, '', targetRefPath);
         }
       } catch (_) {}
-
-      if (
-        typeof window !== 'undefined' &&
-        window.irctcNetwork &&
-        typeof window.irctcNetwork.sendViaBridge === 'function' &&
-        window.OceanBridge &&
-        typeof window.OceanBridge.sendBridgeRequest === 'function'
-      ) {
-        const bridgeRes = await window.irctcNetwork.sendViaBridge(url, {
-          method,
-          headers,
-          payload: payloadStr,
-          tokens: { ...this.TOK },
-          cookie: cookieStr,
-        });
-
-        const text = String(
-          bridgeRes && bridgeRes.body != null
-            ? bridgeRes.body
-            : bridgeRes && bridgeRes.error
-              ? bridgeRes.error
-              : ''
-        );
-        let data = null;
-        try {
-          data = text ? JSON.parse(text) : null;
-        } catch (_) {}
-
-        return {
-          status: Number(bridgeRes && bridgeRes.status ? bridgeRes.status : 0),
-          data,
-          text,
-          csrf: this.TOK.csrf,
-        };
-      }
 
       const resp = await fetch(url, {
         method,

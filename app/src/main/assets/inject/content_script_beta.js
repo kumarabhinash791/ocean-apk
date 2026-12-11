@@ -1,6 +1,9 @@
 if (window === window.top && location.href.includes('/eticket')) {
   (function () {
-    const rt = (typeof window.__ocRt === 'object' && window.__ocRt) || (typeof chrome !== 'undefined' && chrome);
+    const rt =
+      (typeof window.__ocRt === 'object' && window.__ocRt) ||
+      (typeof browser !== 'undefined' && browser) ||
+      (typeof chrome !== 'undefined' && chrome);
     const storage = rt && rt.storage && rt.storage.local;
 
     function sendStatus(text) {
@@ -13,8 +16,48 @@ if (window === window.top && location.href.includes('/eticket')) {
 
     function readAllStorage() {
       return new Promise((resolve) => {
-        if (!storage || typeof storage.get !== 'function') return resolve({});
-        storage.get(null, (data) => resolve(data || {}));
+        try {
+          if (
+            window.__OCEAN_STORAGE__ &&
+            typeof window.__OCEAN_STORAGE__ === 'object' &&
+            Object.keys(window.__OCEAN_STORAGE__).length > 0
+          ) {
+            resolve(window.__OCEAN_STORAGE__);
+            return;
+          }
+        } catch (_) {}
+
+        if (!storage || typeof storage.get !== 'function') {
+          resolve({});
+          return;
+        }
+
+        const handleData = (data) => {
+          const bag = data || {};
+          if (bag.ocean_active_run_storage) {
+            try {
+              const parsed =
+                typeof bag.ocean_active_run_storage === 'string'
+                  ? JSON.parse(bag.ocean_active_run_storage)
+                  : bag.ocean_active_run_storage;
+              if (parsed && typeof parsed === 'object') {
+                window.__OCEAN_STORAGE__ = parsed;
+                resolve(Object.assign({}, parsed, bag));
+                return;
+              }
+            } catch (_) {}
+          }
+          resolve(bag);
+        };
+
+        try {
+          const ret = storage.get(null, handleData);
+          if (ret && typeof ret.then === 'function') {
+            ret.then(handleData).catch(() => resolve({}));
+          }
+        } catch (_) {
+          resolve({});
+        }
       });
     }
 

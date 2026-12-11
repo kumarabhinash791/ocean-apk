@@ -14,7 +14,7 @@ class IpayQRHandlerJS {
     this.amount = String((opts && opts.amount) || '').trim();
     this.gatewayEntryTime = 0;
     this.minWaitMs = 10500;
-    this.port = 'JS-Direct';
+    this.port = 'JS-Gecko';
     this._flowLog =
       typeof OceanQrFileLog !== 'undefined' ? OceanQrFileLog.create('iPay QR') : null;
   }
@@ -70,7 +70,6 @@ class IpayQRHandlerJS {
     } catch (_) {}
   }
 
-  /** Panel status without prefix (Final Count / Final Hit / SUCCESS). */
   panelStatus(msg) {
     const line = String(msg || '').trim();
     if (!line) return;
@@ -117,7 +116,6 @@ class IpayQRHandlerJS {
     return m && m[1] ? m[1] : '';
   }
 
-  /** iPay surcharge customToken (HAR: name then value, self-closing). */
   _extractCustomToken(html) {
     const text = String(html || '');
     const patterns = [
@@ -138,7 +136,6 @@ class IpayQRHandlerJS {
     return '';
   }
 
-  /** HAR: #amountPayablePhoneNew → "₹ 32.25" */
   _extractPayAmount(html) {
     const text = String(html || '');
     const m =
@@ -159,14 +156,6 @@ class IpayQRHandlerJS {
       'sec-ch-ua-platform': '"Windows"',
       'Accept-Language': this._acceptLanguage(),
     };
-  }
-
-  _resolveIpayUrl(loc) {
-    const s = String(loc || '').trim();
-    if (!s) return '';
-    if (/^https?:\/\//i.test(s)) return s;
-    if (s.startsWith('/')) return 'https://www.irctcipay.com' + s;
-    return 'https://www.irctcipay.com/pgui/jsp/' + s.replace(/^\.\//, '');
   }
 
   _extractFormAction(html) {
@@ -199,9 +188,6 @@ class IpayQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 1: WPS PaymentRedirect → encdata form
-  // ======================================================
   async fetch_ipay_redirect_form() {
     try {
       const ua = navigator.userAgent;
@@ -277,11 +263,6 @@ class IpayQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 2–3: irctcRequestAction → surcharge HTML (customToken)
-  // HAR: POST → 302 Location=/pgui/jsp/surchargelocale… + Set-Cookie JSESSIONID
-  // APP uses redirect:manual then GET. Browser follow often loses session → no token.
-  // ======================================================
   async _getSurchargePage(url, referer) {
     const ua = navigator.userAgent;
     const headers = {
@@ -324,7 +305,6 @@ class IpayQRHandlerJS {
     const body = new URLSearchParams();
     body.append('encdata', encdata);
 
-    // Paytm-style POST headers (cross-site from WPS PaymentRedirect)
     const postHeaders = {
       accept:
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -340,9 +320,8 @@ class IpayQRHandlerJS {
     };
 
     try {
-      // encdata is single-use — exactly ONE POST to irctcRequestAction
       this.log('iPay: irctcRequestAction (follow)…');
-      let t0 = Date.now();
+      const t0 = Date.now();
       const resp = await fetch(action, {
         method: 'POST',
         headers: postHeaders,
@@ -370,7 +349,6 @@ class IpayQRHandlerJS {
         return { customToken, html, amount: payAmt };
       }
 
-      // Session cookie from POST above → full surcharge page (~105KB)
       this.log(`iPay: no token yet (html=${html.length}) → GET surchargelocale…`);
       const page = await this._getSurchargePage(defaultSurcharge, action);
       html = page.html || '';
@@ -392,9 +370,6 @@ class IpayQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 4: updateIsPaymentPageLoadedFlagAction
-  // ======================================================
   async mark_payment_page_loaded(token) {
     const url =
       'https://www.irctcipay.com/pgui/jsp/updateIsPaymentPageLoadedFlagAction';
@@ -430,9 +405,6 @@ class IpayQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 5: payUpi → QR imageData
-  // ======================================================
   async pay_upi_qr(token, amountOverride) {
     const url = 'https://www.irctcipay.com/pgui/jsp/payUpi';
     const amountStr = this._formatAmountRupee(amountOverride || this.amount);
@@ -490,9 +462,6 @@ class IpayQRHandlerJS {
     }
   }
 
-  // ======================================================
-  // STEP 6: poll verifyUpiResponse until Captured + encdata
-  // ======================================================
   async poll_verify_upi(session) {
     const url = 'https://www.irctcipay.com/pgui/jsp/verifyUpiResponse';
     const headers = this._ipayAjaxHeaders();
@@ -554,9 +523,6 @@ class IpayQRHandlerJS {
     return null;
   }
 
-  // ======================================================
-  // STEP 7: BankResponse
-  // ======================================================
   async submit_bank_response(encdata) {
     await this.waitFinalCount(this.minWaitMs);
 
@@ -738,53 +704,15 @@ class IpayQRHandlerJS {
     try {
       if (window.oceanDirectHost && typeof window.oceanDirectHost.showQr === 'function') {
         window.oceanDirectHost.showQr(qr_b64);
-        this.log('🖼️ QR on ticket panel.');
+        this.log('🖼️ QR on native overlay.');
         return;
       }
-      const overlayId = 'ipay_qr_overlay';
-      let overlay = document.getElementById(overlayId);
-      if (overlay) overlay.remove();
-      overlay = document.createElement('div');
-      overlay.id = overlayId;
-      Object.assign(overlay.style, {
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: '999999',
-        backgroundColor: 'white',
-        padding: '20px',
-        boxShadow: '0 0 20px rgba(0,0,0,0.5)',
-        borderRadius: '10px',
-        textAlign: 'center',
-        fontFamily: 'Arial, sans-serif',
-      });
-      const closeBtn = document.createElement('button');
-      closeBtn.innerText = 'X';
-      Object.assign(closeBtn.style, {
-        position: 'absolute',
-        top: '5px',
-        right: '10px',
-        background: 'none',
-        border: 'none',
-        fontSize: '16px',
-        cursor: 'pointer',
-      });
-      closeBtn.onclick = () => overlay.remove();
-      const label = document.createElement('div');
-      label.innerText = 'SCAN & PAY — irctc iPay QR';
-      Object.assign(label.style, {
-        marginBottom: '10px',
-        fontWeight: 'bold',
-        color: '#213d77',
-      });
-      const img = document.createElement('img');
-      img.src = qr_b64.startsWith('data:') ? qr_b64 : `data:image/png;base64,${qr_b64}`;
-      img.style.maxWidth = '280px';
-      overlay.appendChild(closeBtn);
-      overlay.appendChild(label);
-      overlay.appendChild(img);
-      document.body.appendChild(overlay);
+      const ext = typeof browser !== 'undefined' ? browser : chrome;
+      if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+        const ret = ext.runtime.sendMessage({ action: 'showQr', qr: String(qr_b64 || '') });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+        this.log('🖼️ QR sent to native overlay.');
+      }
     } catch (e) {
       this.log('QR UI error: ' + (e.message || e));
     }
@@ -794,11 +722,13 @@ class IpayQRHandlerJS {
     try {
       if (window.oceanDirectHost && typeof window.oceanDirectHost.hideQr === 'function') {
         window.oceanDirectHost.hideQr();
+        return;
       }
-    } catch (_) {}
-    try {
-      const overlay = document.getElementById('ipay_qr_overlay');
-      if (overlay) overlay.remove();
+      const ext = typeof browser !== 'undefined' ? browser : chrome;
+      if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+        const ret = ext.runtime.sendMessage({ action: 'hideQr' });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+      }
     } catch (_) {}
   }
 
@@ -875,7 +805,6 @@ class IpayQRHandlerJS {
       const page = await this.open_ipay_surcharge(form);
       if (!page) return false;
 
-      // Let Electron session persist JSESSIONID from Phase 15 Set-Cookie
       await new Promise((r) => setTimeout(r, 200));
 
       const payAmount = page.amount || this.amount;

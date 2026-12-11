@@ -5,7 +5,7 @@ class PhonePeQRHandlerJS {
         this.TOK = TOK;
         this.onLog = typeof onLog === 'function' ? onLog : null;
         this.gatewayEntryTime = 0;
-        this.port = "JS-Direct";
+        this.port = "JS-Gecko";
         this._flowLog =
             typeof OceanQrFileLog !== 'undefined' ? OceanQrFileLog.create('PhonePe QR') : null;
     }
@@ -43,7 +43,7 @@ class PhonePeQRHandlerJS {
         }
     }
 
-   log(msg) {
+    log(msg) {
         const line = String(msg);
         console.log(`[${this.port}] [PhonePe-Direct] ${line}`);
         if (this._flowLog) this._flowLog.logUi(line);
@@ -58,7 +58,6 @@ class PhonePeQRHandlerJS {
         } catch (_) {}
     }
 
-    /** Panel status without PhonePe: prefix (irctc error / Final Hit). */
     panelStatus(msg) {
         const line = String(msg || '').trim();
         if (!line) return;
@@ -73,7 +72,6 @@ class PhonePeQRHandlerJS {
         if (this.onLog) this.onLog(line);
     }
 
-    /** bookingData JSON → { pnr, error } (list/dict DTO + root errorMessage). */
     _parseBookingDataPayload(data) {
         const dto = data && data.bookingResponseDTO;
         let pnr = '';
@@ -105,27 +103,23 @@ class PhonePeQRHandlerJS {
         return null;
     }
 
-    // ======================================================
-   async fetch_wps_token() {
+    async fetch_wps_token() {
         try {
             const ua = navigator.userAgent;
             const rand_val = Math.random() || 0.5;
             const ts = Date.now();
             const p1 = String(ts / (100000 * rand_val));
             const p2 = String(ts / (1000000 * rand_val));
-            
-            // ✅ POPUP se mila hua naya CSRF (jo aapne engine constructor mein pass kiya hai)
-            const csrf = this.TOK.csrf || ''; 
+
+            const csrf = this.TOK.csrf || '';
             const access_token = this.TOK.access_token || '';
             const txn_key = `${this.userId}:${this.clientTxnId}`;
-            
-            // Payload tayyar
+
             const payload = new URLSearchParams();
             payload.append("token", access_token);
             payload.append("txn", txn_key);
             payload.append(txn_key, `${p1}${csrf}${p2}`);
 
-            // 🎯 [FULL HEADERS]
             const headers = {
                 "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
                 "content-type": "application/x-www-form-urlencoded",
@@ -174,7 +168,6 @@ class PhonePeQRHandlerJS {
                 return token;
             }
 
-            // Some gateways return 302 with token only on Location / next hop
             resp = await fetch("https://www.wps.irctc.co.in/eticketing/PaymentRedirect", {
                 method: 'POST',
                 headers: headers,
@@ -213,9 +206,7 @@ class PhonePeQRHandlerJS {
             return null;
         }
     }
-    // ======================================================
-    // 🚀 STEP 2: PhonePe Transact (Direct Handshake)
-    // ======================================================
+
     async post_to_mercury(pp_token) {
         if (!pp_token) return false;
         const url = "https://mercury-t2.phonepe.com/transact/sltv3";
@@ -253,8 +244,7 @@ class PhonePeQRHandlerJS {
                     t0
                 );
             }
-            
-            // Browser mein manual redirect ka status 0 ya opaqueredirect aata hai
+
             if (resp.type === 'opaqueredirect' || resp.status === 0 || resp.status === 302 || resp.status === 200) {
                 this.log("🤝 Mercury Direct Handshake Success.");
                 return true;
@@ -268,19 +258,16 @@ class PhonePeQRHandlerJS {
         }
     }
 
-    // ======================================================
-    // 🚀 STEP 3 & 4: V2 API (Exchange & QR - Direct)
-    // ======================================================
     async get_qr_direct(original_token) {
         try {
             const ua = navigator.userAgent;
             const exchange_url = "https://api.phonepe.com/apis/pg/checkout/ui/v2/token/exchange";
-            
+
             const headers_exchange = {
-                "x-auth-token": original_token, 
+                "x-auth-token": original_token,
                 "x-routing-key": "W",
-                "User-Agent": ua, 
-                "Origin": "https://mercury-t2.phonepe.com", 
+                "User-Agent": ua,
+                "Origin": "https://mercury-t2.phonepe.com",
                 "Referer": "https://mercury-t2.phonepe.com/",
                 "Accept": "application/json, text/plain, */*"
             };
@@ -292,37 +279,37 @@ class PhonePeQRHandlerJS {
                 headers: headers_exchange,
                 credentials: 'omit'
             });
-            
+
             const ex_text = ex_resp.status === 200 ? await ex_resp.text() : '';
             if (this._flowLog) {
                 this._flowLog.logHttp('GET', exchange_url, headers_exchange, null, ex_resp.status, ex_text, ex_t0);
             }
-            
+
             if (ex_resp.status !== 200) {
                 this.log(`❌ Exchange Failed (${ex_resp.status})`);
                 return null;
             }
-            
+
             const ex_data = JSON.parse(ex_text);
             const ex_token = ex_data.token;
             this.log("💎 V2 Token Exchanged successfully.");
 
             const pay_url = "https://api.phonepe.com/apis/pg/checkout/ui/v2/pay";
             const headers_pay = {
-                "x-auth-token": ex_token, 
+                "x-auth-token": ex_token,
                 "Authorization": `Bearer ${ex_token}`,
-                "x-routing-key": "W", 
-                "User-Agent": ua, 
+                "x-routing-key": "W",
+                "User-Agent": ua,
                 "Content-Type": "application/json",
-                "x-browser-fingerprint": "377224ab1e2e94d01efd35f7389b3e00", 
+                "x-browser-fingerprint": "377224ab1e2e94d01efd35f7389b3e00",
                 "Origin": "https://mercury-t2.phonepe.com",
                 "Referer": "https://mercury-t2.phonepe.com/",
                 "Accept": "application/json, text/plain, */*"
             };
-            
+
             const payload = { type: "UPI_QR" };
             this.log("Fetching Final QR...");
-            
+
             const pay_t0 = Date.now();
             const pay_resp = await fetch(pay_url, {
                 method: 'POST',
@@ -348,27 +335,24 @@ class PhonePeQRHandlerJS {
         }
     }
 
-    // ======================================================
-    // 🚀 STEP 6 & 7: Polling & 9C Capture 
-    // ======================================================
     async poll_and_capture_9c(ex_token) {
         const ua = navigator.userAgent;
-        
+
         const headers_status = {
-            "x-auth-token": ex_token, 
+            "x-auth-token": ex_token,
             "Authorization": `Bearer ${ex_token}`,
-            "x-routing-key": "W", 
-            "User-Agent": ua, 
+            "x-routing-key": "W",
+            "User-Agent": ua,
             "x-browser-fingerprint": "377224ab1e2e94d01efd35f7389b3e00",
-            "Origin": "https://mercury-t2.phonepe.com", 
+            "Origin": "https://mercury-t2.phonepe.com",
             "Referer": "https://mercury-t2.phonepe.com/"
         };
 
         const headers_redirect = {
-            "x-auth-token": ex_token, 
+            "x-auth-token": ex_token,
             "Authorization": `Bearer ${ex_token}`,
-            "x-routing-key": "W", 
-            "User-Agent": ua, 
+            "x-routing-key": "W",
+            "User-Agent": ua,
             "Origin": "https://mercury-t2.phonepe.com",
             "Referer": "https://mercury-t2.phonepe.com/"
         };
@@ -376,23 +360,23 @@ class PhonePeQRHandlerJS {
         const start = Date.now();
         this.log("⏳ Status Polling started...");
 
-        while ((Date.now() - start) < 360000) { // 180 sec (3 min) limit
+        while ((Date.now() - start) < 360000) {
             try {
                 const resp = await fetch("https://api.phonepe.com/apis/pg/checkout/ui/v2/status", {
                     headers: headers_status
                 });
-                
+
                 if (resp.status === 200) {
                     const data = await resp.json();
                     const state = data.state || "UNKNOWN";
                     this.log(`PhonePe: ${state}`);
-                    
+
                     if (state === "COMPLETED") {
                         this.log("💎 Payment Success! Switching headers for 9C Capture...");
                         const r_resp = await fetch("https://api.phonepe.com/apis/pg/checkout/ui/v2/redirect-url", {
                             headers: headers_redirect
                         });
-                        
+
                         if (r_resp.status === 200) {
                             const r_data = await r_resp.json();
                             const token_9c = r_data.notificationResponse?.response;
@@ -408,7 +392,7 @@ class PhonePeQRHandlerJS {
                         return null;
                     }
                 }
-                await new Promise(r => setTimeout(r, 1500)); // 1.5s delay
+                await new Promise(r => setTimeout(r, 1500));
             } catch (e) {
                 this.log(`⚠️ Polling Error: ${e.message}`);
                 await new Promise(r => setTimeout(r, 1000));
@@ -417,11 +401,7 @@ class PhonePeQRHandlerJS {
         return null;
     }
 
-    // ======================================================
-    // 🚀 STEP 8: BankResponse (Direct Post with Time-Gate)
-    // ======================================================
     async submit_bank_response_direct(token_9c) {
-        // TIME-GATE: start = PaymentRedirect; BankResponse se pehle 10.5s complete hua ya nahi
         const GATE_SEC = 10.5;
         const startAt = this.gatewayEntryTime || Date.now();
         const elapsed = (Date.now() - startAt) / 1000;
@@ -451,7 +431,7 @@ class PhonePeQRHandlerJS {
             "Referer": "https://mercury-t2.phonepe.com/",
             "Accept-Language": this._acceptLanguage()
         };
-        
+
         const payload = new URLSearchParams();
         payload.append("response", token_9c);
 
@@ -477,13 +457,13 @@ class PhonePeQRHandlerJS {
                     t0
                 );
             }
-            
+
             if (resp.type === 'opaqueredirect' || resp.status === 0 || resp.status === 302) {
                 this.log(`💎 SUCCESS! irctc Accepted Payment.`);
                 return true;
             } else if (resp.status === 200) {
                 this.log("⏳ Status 200: Server processing... Waiting for final link.");
-                return true; 
+                return true;
             } else {
                 this.log(`⚠️ Unexpected Status ${resp.status}.`);
                 return false;
@@ -511,7 +491,7 @@ class PhonePeQRHandlerJS {
             "Referer": "https://mercury-t2.phonepe.com/",
             "Accept-Language": this._acceptLanguage()
         };
-        
+
         this.log("Final Verification...");
         try {
             for (let attempt = 1; attempt <= 5; attempt++) {
@@ -529,9 +509,6 @@ class PhonePeQRHandlerJS {
         }
     }
 
-    // ======================================================
-    // 🚀 STEP 9 & 10: Final PNR (STAR-style — stop on irctc errorMessage)
-    // ======================================================
     async fetch_pnr_direct() {
         try {
             const api_url = `https://www.wps.irctc.co.in/eticketing/protected/mapps1/bookingData/${this.clientTxnId}`;
@@ -555,7 +532,7 @@ class PhonePeQRHandlerJS {
             };
 
             this.panelStatus('Final Hit For Pnr');
-            
+
             let attempt = 0;
             while (attempt < 15) {
                 attempt++;
@@ -571,7 +548,7 @@ class PhonePeQRHandlerJS {
                             this.TOK.csrf = newTok;
                         }
                     } catch (_) {}
-                    
+
                     if (resp.status === 200) {
                         const data = await resp.json();
                         if (this._flowLog) {
@@ -598,13 +575,12 @@ class PhonePeQRHandlerJS {
                             return { pnr: pnr, status: "BOOKED", full_data: data };
                         }
 
-                        // irctc fail (No seats / No Transaction / berth not met / …) → status + stop
                         if (err) {
                             this.panelStatus(err);
                             this.log(`🛑 BOOKING FAILED: ${err}`);
                             return { ok: false, error: err, note: err };
                         }
-                        
+
                         this.log(`⚠️ Attempt ${attempt}: No PNR yet.`);
                     } else {
                         this.log(`⚠️ API Status: ${resp.status} on attempt ${attempt}`);
@@ -626,54 +602,19 @@ class PhonePeQRHandlerJS {
         }
     }
 
-    // ======================================================
-    // 🖥️ UI - Pop up QR in Browser 
-    // ======================================================
     show_qr(qr_b64) {
         try {
             if (window.oceanDirectHost && typeof window.oceanDirectHost.showQr === 'function') {
                 window.oceanDirectHost.showQr(qr_b64);
-                this.log('🖼️ QR on ticket panel.');
+                this.log('🖼️ QR on native overlay.');
                 return;
             }
-
-            const overlayId = "phonepe_qr_overlay";
-            let overlay = document.getElementById(overlayId);
-            if (overlay) overlay.remove();
-
-            overlay = document.createElement('div');
-            overlay.id = overlayId;
-            Object.assign(overlay.style, {
-                position: "fixed", top: "50%", left: "50%",
-                transform: "translate(-50%, -50%)", zIndex: "999999",
-                backgroundColor: "white", padding: "20px",
-                boxShadow: "0 0 20px rgba(0,0,0,0.5)", borderRadius: "10px",
-                textAlign: "center", fontFamily: "Arial, sans-serif"
-            });
-
-            const closeBtn = document.createElement('button');
-            closeBtn.innerText = "X";
-            Object.assign(closeBtn.style, {
-                position: "absolute", top: "5px", right: "10px",
-                background: "none", border: "none", fontSize: "16px", cursor: "pointer"
-            });
-            closeBtn.onclick = () => overlay.remove();
-
-            // Base64 QR Image
-            const img = document.createElement('img');
-            img.src = qr_b64.startsWith('data:') ? qr_b64 : `data:image/png;base64,${qr_b64}`;
-            Object.assign(img.style, { width: "200px", height: "200px", display: "block", margin: "10px auto" });
-
-            const label = document.createElement('div');
-            label.innerText = "SCAN & PAY WITH PHONEPE";
-            Object.assign(label.style, { fontWeight: "bold", color: "#5f259f", marginTop: "10px" });
-
-            overlay.appendChild(closeBtn);
-            overlay.appendChild(img);
-            overlay.appendChild(label);
-            document.body.appendChild(overlay);
-
-            this.log("🖼️ QR Displayed on screen.");
+            const ext = typeof browser !== 'undefined' ? browser : chrome;
+            if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+                const ret = ext.runtime.sendMessage({ action: 'showQr', qr: String(qr_b64 || '') });
+                if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+                this.log('🖼️ QR sent to native overlay.');
+            }
         } catch (e) {
             this.log(`❌ Error showing QR: ${e.message}`);
         }
@@ -683,35 +624,34 @@ class PhonePeQRHandlerJS {
         try {
             if (window.oceanDirectHost && typeof window.oceanDirectHost.hideQr === 'function') {
                 window.oceanDirectHost.hideQr();
+                return;
             }
-        } catch (_) {}
-        try {
-            const overlay = document.getElementById('phonepe_qr_overlay');
-            if (overlay) overlay.remove();
+            const ext = typeof browser !== 'undefined' ? browser : chrome;
+            if (ext && ext.runtime && typeof ext.runtime.sendMessage === 'function') {
+                const ret = ext.runtime.sendMessage({ action: 'hideQr' });
+                if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+            }
         } catch (_) {}
     }
 
-    // ======================================================
-    // 🏁 MASTER START (ASYNC)
-    // ======================================================
     async start_process() {
         this.log(`🚀 Launching Direct Engine`);
-        
+
         try {
             const orig = await this.fetch_wps_token();
             if (!orig) return false;
-            
+
             if (!await this.post_to_mercury(orig)) return false;
-            
+
             const bundle = await this.get_qr_direct(orig);
             if (!bundle) return false;
-            
+
             this.show_qr(bundle.qr);
-            
+
             const f_9c = await this.poll_and_capture_9c(bundle.token);
             if (f_9c) {
                 this.hide_qr();
-                
+
                 if (await this.submit_bank_response_direct(f_9c)) {
                     if (await this.verify_booking_confirm_page()) {
                         return await this.fetch_pnr_direct();
@@ -726,4 +666,4 @@ class PhonePeQRHandlerJS {
             this.hide_qr();
         }
     }
-          }
+}

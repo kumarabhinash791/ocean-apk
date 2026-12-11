@@ -28,6 +28,8 @@
         rt.sendMessage(
           {
             id: 'irctc',
+            action: 'status',
+            text: line,
             msg: { type: 'panel_status', data: { text: line } },
             sender: 'content_script',
           },
@@ -37,11 +39,29 @@
     } catch (_) {}
   }
 
+  function requestHideQr() {
+    try {
+      if (window.oceanDirectHost && typeof window.oceanDirectHost.hideQr === 'function') {
+        window.oceanDirectHost.hideQr();
+        return;
+      }
+    } catch (_) {}
+    try {
+      const rt =
+        (window.__ocRt && window.__ocRt.runtime) ||
+        (typeof chrome !== 'undefined' && chrome && chrome.runtime);
+      if (rt && typeof rt.sendMessage === 'function') {
+        rt.sendMessage({ action: 'hideQr' }, () => {});
+      }
+    } catch (_) {}
+  }
+
   function markReasonStop(reasonMsg) {
     const msg = String(reasonMsg || 'Process stopped').trim();
     try {
       window.__OCEAN_DIRECT_SEAT_STOP__ = msg;
     } catch (_) {}
+    requestHideQr();
     log(msg);
   }
 
@@ -117,9 +137,39 @@
   function readStorage() {
     try {
       const d = Object.getOwnPropertyDescriptor(window, '__OCEAN_STORAGE__');
-      if (d && d.value) return d.value;
+      if (d && d.value && typeof d.value === 'object' && Object.keys(d.value).length) {
+        return d.value;
+      }
     } catch (_) {}
-    return window.__OCEAN_STORAGE__ || {};
+    if (window.__OCEAN_STORAGE__ && typeof window.__OCEAN_STORAGE__ === 'object') {
+      return window.__OCEAN_STORAGE__;
+    }
+    return {};
+  }
+
+  async function hydrateStorageFromExtension() {
+    try {
+      const st = readStorage();
+      if (st && Object.keys(st).length) return st;
+      const ext = typeof browser !== 'undefined' ? browser : chrome;
+      if (ext && ext.storage && ext.storage.local && typeof ext.storage.local.get === 'function') {
+        const bag = await new Promise((resolve) => {
+          const ret = ext.storage.local.get(['ocean_active_run_storage'], (res) => resolve(res || {}));
+          if (ret && typeof ret.then === 'function') ret.then((r) => resolve(r || {})).catch(() => resolve({}));
+        });
+        if (bag && bag.ocean_active_run_storage) {
+          const parsed =
+            typeof bag.ocean_active_run_storage === 'string'
+              ? JSON.parse(bag.ocean_active_run_storage)
+              : bag.ocean_active_run_storage;
+          if (parsed && typeof parsed === 'object') {
+            window.__OCEAN_STORAGE__ = parsed;
+            return parsed;
+          }
+        }
+      }
+    } catch (_) {}
+    return readStorage();
   }
 
   function readTokens() {
@@ -592,7 +642,7 @@
       if (!TOK || !TOK.access_token) {
         throw new Error('Token nahi mila (30s). Login check karo.');
       }
-      const store = readStorage();
+      const store = await hydrateStorageFromExtension();
       const allDetails = buildAllDetails(store);
       const captchaCreds = store.true_captcha_credentials || {};
       const result = await runDirectBookingPipeline(TOK, allDetails, captchaCreds);

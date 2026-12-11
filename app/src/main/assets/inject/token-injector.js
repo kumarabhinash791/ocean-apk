@@ -12,6 +12,7 @@
   }
 
   const LS_KEY = 'ir:tokens';
+  const EXT_KEY = 'ocean_ir_tokens';
 
   const loadLS = () => {
     try {
@@ -21,11 +22,22 @@
     }
   };
 
+  const syncToExtensionStorage = (merged) => {
+    try {
+      const ext = typeof browser !== 'undefined' ? browser : typeof chrome !== 'undefined' ? chrome : null;
+      if (ext && ext.storage && ext.storage.local && typeof ext.storage.local.set === 'function') {
+        const ret = ext.storage.local.set({ [EXT_KEY]: merged });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+      }
+    } catch (_) {}
+  };
+
   const mirrorToLocalStorage = (obj) => {
     try {
       const cur = loadLS();
       const merged = { ...cur, ...obj, lastUpdated: new Date().toISOString() };
       localStorage.setItem(LS_KEY, JSON.stringify(merged));
+      syncToExtensionStorage(merged);
       try {
         window.dispatchEvent(
           new CustomEvent('ocean-tokens-updated', { detail: { keys: Object.keys(obj || {}) } })
@@ -34,7 +46,9 @@
       if (window.__OCEAN_DIRECT_BOOK__ && merged.access_token) {
         if (window.__OCEAN_DIRECT_PIPELINE_DONE__) return;
         if (!window.__OCEAN_LOGIN_OK__) {
-          try { window.__OCEAN_PENDING_DIRECT__ = true; } catch (_) {}
+          try {
+            window.__OCEAN_PENDING_DIRECT__ = true;
+          } catch (_) {}
         } else if (typeof window.__oceanTryStartDirect === 'function') {
           window.__oceanTryStartDirect('injector');
         } else if (typeof window.__oceanStartDirectBook === 'function') {
@@ -67,7 +81,11 @@
   };
 
   const parseUrl = (u) => {
-    try { return new URL(u, location.origin); } catch { return null; }
+    try {
+      return new URL(u, location.origin);
+    } catch {
+      return null;
+    }
   };
   const isIR = (U) =>
     !!U &&
@@ -124,9 +142,15 @@
     window.fetch = async function (...args) {
       const [input, init = {}] = args;
       const url = typeof input === 'string' ? input : (input && input.url) || '';
-      const method = (init && init.method) || (typeof input !== 'string' ? input.method : 'GET') || 'GET';
+      const method =
+        (init && init.method) || (typeof input !== 'string' ? input.method : 'GET') || 'GET';
       try {
-        const hdrs = init && init.headers ? init.headers : typeof input !== 'string' ? input.headers : undefined;
+        const hdrs =
+          init && init.headers
+            ? init.headers
+            : typeof input !== 'string'
+              ? input.headers
+              : undefined;
         const body = init && init.body ? init.body : undefined;
         upsertFromRequest(url, method, hdrs, body);
       } catch (_) {}
@@ -172,10 +196,13 @@
         try {
           const raw = this.getAllResponseHeaders() || '';
           const headersObj = {};
-          raw.trim().split(/\r?\n/).forEach((l) => {
-            const i = l.indexOf(':');
-            if (i > 0) headersObj[l.slice(0, i).trim()] = l.slice(i + 1).trim();
-          });
+          raw
+            .trim()
+            .split(/\r?\n/)
+            .forEach((l) => {
+              const i = l.indexOf(':');
+              if (i > 0) headersObj[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+            });
           const bodyText =
             this.responseType === '' || this.responseType === 'text' ? this.responseText : '';
           upsertFromResponse((this.___ir && this.___ir.url) || '', headersObj, bodyText);
