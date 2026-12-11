@@ -17,7 +17,7 @@ public class OceanApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        getGeckoRuntime(this);
+        // Child process mein GeckoRuntime.create() call na ho isliye yahan blank rakha hai
     }
 
     public static synchronized GeckoRuntime getGeckoRuntime(@NonNull Context context) {
@@ -31,7 +31,8 @@ public class OceanApp extends Application {
                 sRuntime = GeckoRuntime.create(appCtx, settings);
                 Log.i(TAG, "GeckoRuntime initialized");
             } catch (Throwable t) {
-                sInitError = t.getClass().getSimpleName() + ": " + (t.getMessage() != null ? t.getMessage() : "unknown");
+                sInitError = t.getClass().getSimpleName() + ": "
+                        + (t.getMessage() != null ? t.getMessage() : "unknown");
                 Log.e(TAG, "GeckoRuntime.create failed", t);
             }
         }
