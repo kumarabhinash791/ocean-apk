@@ -53,11 +53,24 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <org.mozilla.geckoview.GeckoView
-            android:id="@+id/geckoView"
+        <WebView
+            android:id="@+id/wvUi"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
+
+        <WebView
+            android:id="@+id/wvTarget"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:visibility="gone" />
+
+        <WebView
+            android:id="@+id/wvHost"
+            android:layout_width="1dp"
+            android:layout_height="1dp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout
