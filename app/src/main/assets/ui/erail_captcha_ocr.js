@@ -86,7 +86,7 @@
     return buf;
   }
 
-  async function init() {
+    async function init() {
     if (initPromise) return initPromise;
     initPromise = (async () => {
       if (typeof ort === "undefined") {
@@ -96,11 +96,12 @@
         if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL) {
           ort.env.wasm.wasmPaths = chrome.runtime.getURL("ocr/");
         } else {
-          ort.env.wasm.wasmPaths = new URL("ocr/", window.location.href).href;
+          ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
         }
       } catch (_) {}
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
+      ort.env.wasm.proxy = false;
       ort.env.logLevel = "error";
 
       const bytes = await getModelBytes();
@@ -121,9 +122,13 @@
         console.warn("[ErailOCR] Warm-up failed (non-fatal):", e);
       }
       state.ready = true;
-    })();
+    })().catch((e) => {
+      initPromise = null;
+      throw e;
+    });
     return initPromise;
   }
+
 
   function loadImage(src) {
     return new Promise((resolve, reject) => {
