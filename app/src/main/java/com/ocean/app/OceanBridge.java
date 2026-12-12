@@ -1,5 +1,5 @@
 package com.ocean.app;
- 
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -208,7 +208,8 @@ public class OceanBridge {
     public String getActiveRunStorage() {
         return prefs.getString("active_run_storage", "{}");
     }
-        @JavascriptInterface
+
+    @JavascriptInterface
     public String getStationsJson() {
         String[] candidates = new String[]{
                 "ui/stationlist.json",
@@ -226,6 +227,7 @@ public class OceanBridge {
         }
         return "[]";
     }
+
     @JavascriptInterface
     public String fetchAvailabilityJson(final String requestJson) {
         HttpURLConnection conn = null;
@@ -234,6 +236,34 @@ public class OceanBridge {
             String step = req.optString("step", "captcha");
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
+
+            if ("get".equals(step)) {
+                String targetUrl = req.optString("url", "");
+                if (targetUrl.isEmpty()) {
+                    return "{\"ok\":false,\"error\":\"URL missing\"}";
+                }
+                conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+                conn.setRequestProperty("Referer", "https://erail.in/");
+                conn.setRequestProperty("Accept", "*/*");
+                int code = conn.getResponseCode();
+                InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (is != null) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                    }
+                }
+                JSONObject out = new JSONObject();
+                out.put("ok", code >= 200 && code < 300);
+                out.put("status", code);
+                out.put("body", sb.toString());
+                return out.toString();
+            }
 
             if ("captcha".equals(step)) {
                 String homeUrl = "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp?lang=en";
@@ -325,7 +355,6 @@ public class OceanBridge {
             if (conn != null) conn.disconnect();
         }
     }
-
 
     @JavascriptInterface
     public void startDirectHost(final String reqId, final String payloadJson) {
